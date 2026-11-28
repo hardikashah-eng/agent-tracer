@@ -31,10 +31,11 @@ python -m backend.hil wait [JOB]         # wait for the latest (or a given) job
 python -m backend.hil status [JOB]       # job list, or poll one job once
 python -m backend.hil cancel JOB
 python -m backend.hil gate               # exit 0 when the change is cleared
+python -m backend.hil suggest [--llm]    # how to reduce HIL impact (see HIL_SUGGESTIONS.md)
 ```
 
 Add `--json` for machine-readable output. MCP clients get the same commands as
-tools (`hil_check`, `hil_run`, `hil_wait`, `hil_status`, `hil_cancel`, `hil_gate`):
+tools (`hil_check`, `hil_run`, `hil_wait`, `hil_status`, `hil_cancel`, `hil_suggest`, `hil_gate`):
 
 ```json
 {"mcpServers": {"hil": {"command": "python3", "args": ["-m", "backend.hil.mcp_server"],

@@ -122,8 +122,14 @@ def _hotness(task: dict, functions: set, profile: dict) -> float | None:
 
 
 def score_edits(edits: list, manifest: dict, profile: dict | None = None, calibration: dict | None = None,
-                functions_by_path: dict | None = None, static: list | None = None) -> dict:
-    """Score non-test edits per affected task. ``edits`` are safety.extract Edit objects."""
+                functions_by_path: dict | None = None, static: list | None = None,
+                weight_overrides: dict | None = None) -> dict:
+    """Score non-test edits per affected task. ``edits`` are safety.extract Edit objects.
+
+    ``weight_overrides`` scales pattern weights ({pattern_id: multiplier}); 0 removes a pattern. The
+    suggestion engine uses it to predict the score after a remedy.
+    """
+    weight_overrides = weight_overrides or {}
     profile = profile or {'tasks': {}}
     functions_by_path = functions_by_path or {}
     per_task: dict[str, dict] = {}
@@ -145,8 +151,9 @@ def score_edits(edits: list, manifest: dict, profile: dict | None = None, calibr
             found = []
             for pattern in PATTERNS:
                 lines = [line.strip() for line in e.added if pattern.regex.search(line)]
-                if lines:
-                    weight = min(0.95, pattern.weight * calibration_factor(pattern.id, calibration))
+                if lines and weight_overrides.get(pattern.id, 1.0) > 0:
+                    weight = min(0.95, pattern.weight * calibration_factor(pattern.id, calibration)
+                                 * weight_overrides.get(pattern.id, 1.0))
                     found.append((pattern, weight))
                     entry['flags'].append({'pattern': pattern.id, 'title': pattern.title, 'path': e.path, 'seq': e.seq,
                                            'line': lines[0][:120], 'weight': round(weight, 3), 'metrics': list(pattern.metrics)})

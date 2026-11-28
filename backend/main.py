@@ -25,6 +25,7 @@ from .advisor.verify import evaluate_plan
 from .safety import check_session, load_baseline, load_manifest, preflight
 from .perf import check_session as check_perf, load_perf_manifest, load_profile
 from .perf.plan import score_diff
+from .perf.suggest import suggest_for_diff
 from fastapi import Query
 from fastapi.responses import JSONResponse
 import json
@@ -261,6 +262,17 @@ def session_perf(sid: str, strict: bool = False):
     manifest, profile, calibration = load_perf_inputs()
     return check_perf({'id': s.id, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}, manifest,
                       profile=profile, calibration=calibration, strict=strict)
+
+class SuggestRequest(BaseModel):
+    diff: str
+    profile_diff: list[dict] = Field(default_factory=list)
+    functions: dict[str, list[str]] = Field(default_factory=dict)
+
+@app.post('/api/hil/suggest')
+def hil_suggest(req: SuggestRequest):
+    manifest, profile, calibration = load_perf_inputs()
+    return suggest_for_diff(req.diff, manifest, profile, calibration, req.profile_diff,
+                            {k: set(v) for k, v in req.functions.items()})
 
 @app.post('/api/hil/impact')
 def hil_impact(req: ImpactRequest):

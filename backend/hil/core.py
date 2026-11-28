@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import time
 
@@ -19,12 +20,14 @@ from ..perf.check import check_session
 from ..perf.impact import update_calibration
 from ..perf.manifest import load_perf_manifest, load_profile
 from ..perf.plan import score_diff
+from ..perf.suggest import record_remedy, suggest_for_diff, top_line
 from .config import HilError, Project, State
 from .recorder import Recorder
 from .runners import MockRunner, make_runner
 from .workspace import snapshot
 
 PENDING = ('submitted', 'queued', 'running')
+SIGNATURE = re.compile(r'^[A-Za-z_][\w\s\*&:<>,~]*?\b([A-Za-z_]\w*)\s*\([^;]*$')
 
 
 def _inputs(project: Project):
@@ -214,12 +217,25 @@ def _finish(project: Project, state: State, data: dict, job: dict, result: dict,
     job['findings'] = [f for f in report['findings'] if f['severity'] in ('blocker', 'warning')]
     job['analysis'] = report['hil']['analysis']
     job['rig'] = result.get('rig')
+    job['profile_diff'] = list(result.get('profile_diff') or [])
     job['finished_at'] = time.time()
+    if job['verdict'] == 'fail':
+        job['suggestion'] = top_line(suggest_for_diff(job['diff'], manifest, profile, calibration,
+                                                      result.get('profile_diff'), enclosing_functions(project, job['diff'])))
+    cal = update_calibration(calibration, report['calibration_outcomes']) if report['calibration_outcomes'] else calibration
+    regressed = {o['task']: o['regressed'] for o in report['calibration_outcomes']}
+    for applied in data.get('applied_remedies', []):
+        decided = [t for t in applied['tasks'] if t in regressed]
+        if applied['resolved'] or not decided:
+            continue
+        applied['resolved'] = True
+        applied['confirmed'] = not any(regressed[t] for t in decided)
+        if applied['confirmed']:
+            cal = record_remedy(cal, applied['remedy'], confirmed=True)
     cal_path = project.path(project.config.get('calibration'))
-    if cal_path and project.config.get('update_calibration', True) and report['calibration_outcomes']:
+    if cal_path and project.config.get('update_calibration', True) and cal and cal != calibration:
         cal_path.parent.mkdir(parents=True, exist_ok=True)
-        cal_path.write_text(json.dumps(update_calibration(calibration, report['calibration_outcomes']), indent=2),
-                            encoding='utf-8')
+        cal_path.write_text(json.dumps(cal, indent=2), encoding='utf-8')
     state.save(data)
 
 
@@ -300,7 +316,8 @@ def _outcome(status: str, code: int, info: dict | None, *, job: dict | None = No
     if job:
         out.update({'job_id': job['job_id'], 'build': job['build'], 'plan': job.get('plan', out.get('plan')),
                     'analysis': job.get('analysis'), 'findings': job.get('findings'), 'rig': job.get('rig'),
-                    'job_status': job['status'], 'error': job.get('error'), 'attempts': job.get('attempts')})
+                    'job_status': job['status'], 'error': job.get('error'), 'attempts': job.get('attempts'),
+                    'suggestion': job.get('suggestion')})
     out['summary'] = summarize(out, info)
     return out
 
@@ -331,6 +348,8 @@ def summarize(out: dict, info: dict | None = None) -> str:
             lines.append(f"- {a['task']} {a['metric']}: {change}{ci} — {mark}")
         for f in out.get('findings') or []:
             lines.append(f"- {f['severity'].upper()} {f['rule']}: {f['title']}. {f['observation']}")
+        if s == 'fail' and out.get('suggestion'):
+            lines.append(out['suggestion'])
         if s == 'fail':
             lines.append(f"Next: read .hil/jobs/{out['job_id']}/profile.txt, fix the top mover or compare alternatives "
                          'with `hil check`, then `hil run` again. Do not edit budgets or scenario files.')
@@ -348,3 +367,125 @@ def summarize(out: dict, info: dict | None = None) -> str:
         lines.append(f"HIL job {out['job_id']} was cancelled; the change is not cleared.")
     lines += [f'Note: {n}' for n in out.get('notes') or []]
     return '\n'.join(lines)
+
+
+def _latest_profile_diff(data: dict, build: str) -> list:
+    done = [j for j in data['jobs'].values() if j['status'] == 'done']
+    same = [j for j in done if j['build'] == build]
+    pick = (same or [j for j in done if j['verdict'] == 'fail'] or [None])[-1]
+    return (pick or {}).get('profile_diff') or []
+
+
+def suggest(project: Project, *, llm: bool = False, client=None, top: int = 2, max_patches: int = 2,
+            applied: str | None = None) -> dict:
+    """Ranked remedies for the current change, optionally with verified LLM patches."""
+    from .patcher import propose, verified, verify, write_patches
+    state = State(project)
+    data = state.load()
+    rec = Recorder(project, state)
+    manifest, profile, calibration = _inputs(project)
+    info = check(project)
+    result = suggest_for_diff(info['diff'], manifest, profile, calibration, _latest_profile_diff(data, info['build_id']),
+                              enclosing_functions(project, info['diff']))
+    if applied:
+        tasks = sorted({s['task'] for s in result['suggestions'] if any(r['id'] == applied for r in s['remedies'])})
+        data.setdefault('applied_remedies', []).append({'remedy': applied, 'build': info['build_id'], 'tasks': tasks,
+                                                        'resolved': False})
+        cal_path = project.path(project.config.get('calibration'))
+        if cal_path:
+            cal_path.parent.mkdir(parents=True, exist_ok=True)
+            cal_path.write_text(json.dumps(record_remedy(calibration, applied, applied=True), indent=2), encoding='utf-8')
+        state.save(data)
+        return {'status': 'recorded', 'code': 0, 'remedy': applied, 'tasks': tasks,
+                'summary': f"Recorded remedy {applied} for {', '.join(tasks) or 'this change'}. The next HIL result "
+                           'confirms or refutes it. Run `hil run`.'}
+    dropped = 0
+    if llm:
+        if client is None:
+            from ..advisor.judge import judge_from_env
+            try:
+                client = judge_from_env()
+            except ValueError as exc:
+                raise HilError(str(exc), 2) from exc
+            if client is None:
+                raise HilError('LLM patches need AGENT_TRACER_JUDGE (openai|anthropic) and related variables; '
+                               'an on-prem OpenAI-compatible vLLM endpoint works.', 2)
+        require = bool((project.config.get('verify') or {}).get('command'))
+        hardware = ', '.join((manifest.get('target_hardware') or ['the target']))
+        for s in result['suggestions'][:top]:
+            target = project.root / s['path'] if s['path'] else None
+            if not target or not target.exists():
+                continue
+            kept = []
+            for p in propose(client, s, target.read_text(encoding='utf-8', errors='replace'), max_patches, hardware):
+                checks = verify(project, p['diff'], s['score_before'], manifest, profile, calibration)
+                if verified(checks, require):
+                    kept.append({**p, 'score_after': checks['score_after'], 'verify': checks['verify']})
+                else:
+                    dropped += 1
+            for p, path in zip(kept, write_patches(project, s['id'], kept)):
+                p['file'] = path
+            s['patches'] = [{k: v for k, v in p.items() if k != 'diff'} for p in kept]
+            if not require and kept:
+                s['patch_note'] = 'No verify command in .hil.json: patches were re-scored but not built or tested.'
+    rec.emit('hil.suggestions', 'hil-loop', {'build': info['build_id'], 'score': result['score'],
+                                              'suggestions': [{'id': s['id'], 'top_remedy': s['remedies'][0]['id'] if s['remedies'] else None,
+                                                               'targeted': s['targeted']} for s in result['suggestions']],
+                                              'combined': result['combined'], 'llm_patches_dropped': dropped})
+    state.save(data)
+    return {'status': 'suggested', 'code': 0, 'build': info['build_id'], **result, 'llm_patches_dropped': dropped,
+            'summary': _suggest_summary(result, dropped, llm)}
+
+
+def _suggest_summary(result: dict, dropped: int, llm: bool) -> str:
+    if not result['suggestions']:
+        return f"No HIL-impact suggestions: predicted impact {result['tier']} ({result['score']:.2f}) with no risky pattern."
+    lines = [f"Predicted impact {result['tier']} ({result['score']:.2f})."]
+    if result['combined']:
+        c = result['combined']
+        lines[0] += f" Applying the top remedy for every flag: → {c['score_after']:.2f} ({c['tier_after']})."
+    for i, s in enumerate(result['suggestions'][:5], 1):
+        r = s['remedies'][0]
+        tag = f" [{s['target_reason']}]" if s['targeted'] else ''
+        lines.append(f"{i}. {s['title']} in {s['path']} ({s['task']}){tag}: `{s['line']}`")
+        lines.append(f"   Best: {r['title']} — {s['score_before']:.2f} → {r['score_after']:.2f}. Trade-off: {r['tradeoff']} "
+                     f"Prove it: {r['verify']}")
+        others = [f"{o['title']} (→ {o['score_after']:.2f})" for o in s['remedies'][1:]]
+        if others:
+            lines.append('   Also: ' + '; '.join(others))
+        for p in s.get('patches') or []:
+            lines.append(f"   Verified patch ({p['remedy']}, → {p['score_after']:.2f}): {p['file']} — {p['explanation']}")
+        if s.get('patch_note'):
+            lines.append(f"   Note: {s['patch_note']}")
+    if llm:
+        lines.append(f"{dropped} proposed patch(es) failed verification and were dropped.")
+    lines.append('After applying a remedy: `hil suggest --applied <remedy-id>`, then `hil run`. '
+                 'Never change budgets, scenarios or outputs.')
+    return '\n'.join(lines)
+
+
+def enclosing_functions(project: Project, diff: str) -> dict[str, set]:
+    """Functions that contain the added lines, found by scanning the current file upward for a signature.
+
+    Diff hunk headers usually name the function, but not for hunks near the top of a file; this fills the gap
+    so suggestions can be matched to the functions a HIL profile diff names.
+    """
+    from ..safety.extract import parse_diff
+    out: dict[str, set] = {}
+    for path, (added, _) in parse_diff(diff).items():
+        target = project.root / path
+        if not target.exists() or not added:
+            continue
+        lines = target.read_text(encoding='utf-8', errors='replace').splitlines()
+        for new in added:
+            if not new.strip():
+                continue
+            for i, line in enumerate(lines):
+                if line == new:
+                    for j in range(i, -1, -1):
+                        m = SIGNATURE.match(lines[j])
+                        if m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'sizeof'):
+                            out.setdefault(path, set()).add(m.group(1))
+                            break
+                    break
+    return out

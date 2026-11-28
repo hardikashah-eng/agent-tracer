@@ -226,7 +226,7 @@ def test_mcp_protocol(repo, monkeypatch):
     assert handle({'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}})['result']['serverInfo']
     assert handle({'jsonrpc': '2.0', 'method': 'notifications/initialized'}) is None
     names = [t['name'] for t in handle({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'})['result']['tools']]
-    assert names == ['hil_check', 'hil_run', 'hil_wait', 'hil_status', 'hil_cancel', 'hil_gate']
+    assert names == ['hil_check', 'hil_run', 'hil_wait', 'hil_status', 'hil_cancel', 'hil_suggest', 'hil_gate']
     monkeypatch.setenv('AGENT_HIL_PROJECT', str(repo))
     change(repo, 'v.push_back(out);')
     res = handle({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'hil_run', 'arguments': {}}})['result']

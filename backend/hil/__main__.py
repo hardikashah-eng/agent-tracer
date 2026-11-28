@@ -6,6 +6,7 @@
     python -m backend.hil status [JOB]       # job list, or one job's current state (polls once)
     python -m backend.hil cancel JOB
     python -m backend.hil gate               # exit 0 if the change is cleared for finishing or pushing
+    python -m backend.hil suggest [--llm] [--format md] [--applied REMEDY]   # how to reduce HIL impact
 
 Add --json for machine-readable output. Exit codes are listed in backend/hil/core.py.
 """
@@ -37,6 +38,12 @@ def main(argv=None) -> int:
     cancel = sub.add_parser('cancel', help='Cancel a job')
     cancel.add_argument('job')
     sub.add_parser('gate', help='Exit 0 if the change is cleared (HIL passed or not required)')
+    sug = sub.add_parser('suggest', help='Ranked remedies to reduce HIL impact, optionally with verified LLM patches')
+    sug.add_argument('--llm', action='store_true', help='Ask the configured LLM for patches and verify them')
+    sug.add_argument('--top', type=int, default=2, help='Suggestions to write patches for (with --llm)')
+    sug.add_argument('--max-patches', type=int, default=2, help='Patches to request per suggestion (with --llm)')
+    sug.add_argument('--applied', metavar='REMEDY', help='Record that you applied this remedy (for learning)')
+    sug.add_argument('--format', choices=('text', 'md'), default='text', help='md: a PR review comment')
     args = parser.parse_args(argv)
     try:
         project = load_project(args.cwd)
@@ -49,6 +56,13 @@ def main(argv=None) -> int:
             out['summary'] = (f"Build {info['build_id']}: predicted impact {info['impact']['tier']} ({info['impact']['score']:.2f}). "
                               f"{tasks}.\nHIL plan: {plan['tier']}" + (f" — {len(plan['scenarios'])} scenarios x {plan['repetitions']}: "
                               f"{', '.join(plan['scenarios'])}." if plan['hil_required'] else ' — no pre-merge HIL needed.'))
+            if plan['hil_required']:
+                from ..perf.suggest import suggest_for_diff, top_line
+                manifest, profile, calibration = core._inputs(project)
+                hint = top_line(suggest_for_diff(info['diff'], manifest, profile, calibration, None,
+                                                 core.enclosing_functions(project, info['diff'])))
+                if hint:
+                    out['summary'] += '\n' + hint
         elif args.command == 'run':
             out = core.run(project, background=args.background, force=args.force, timeout_minutes=args.timeout_minutes)
         elif args.command == 'wait':
@@ -57,6 +71,11 @@ def main(argv=None) -> int:
             out = core.status(project, args.job)
         elif args.command == 'cancel':
             out = core.cancel(project, args.job)
+        elif args.command == 'suggest':
+            out = core.suggest(project, llm=args.llm, top=args.top, max_patches=args.max_patches, applied=args.applied)
+            if args.format == 'md' and out['status'] == 'suggested':
+                from ..perf.suggest import to_markdown
+                out['summary'] = to_markdown(out).rstrip()
         else:
             g = core.gate(project)
             out = {**g, 'status': 'cleared' if g['satisfied'] else 'blocked', 'code': 0 if g['satisfied'] else 1,

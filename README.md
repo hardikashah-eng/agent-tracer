@@ -380,3 +380,16 @@ The same commands are exposed as MCP tools (`python -m backend.hil.mcp_server`),
 a mock farm lets you try the loop before the real farm is wired up, and the
 [`hil-loop` skill](skills/hil-loop/SKILL.md) teaches the agent the workflow. See
 [docs/HIL_AGENT_LOOP.md](docs/HIL_AGENT_LOOP.md).
+
+### v1.6 — HIL impact suggestions
+
+`python -m backend.hil suggest` turns each risky pattern the predictor flags
+into ranked remedies (preallocate, ring buffer, lock-free queue, keep data on
+the device, fuse kernels…), each with the predicted impact after applying it,
+the trade-off, and how to prove it is safe. Flags inside the functions a failed
+HIL run named are listed first, and a failed `hil run` prints the top
+suggestion. `--llm` adds LLM-written patches that are kept only if they apply
+cleanly, score lower and pass the project's verify command in a throwaway
+worktree. `--applied` records what was applied so later HIL results confirm or
+refute each remedy. Also as `hil_suggest` (MCP), `POST /api/hil/suggest`, and
+`--format md` for PR review comments. See [docs/HIL_SUGGESTIONS.md](docs/HIL_SUGGESTIONS.md).

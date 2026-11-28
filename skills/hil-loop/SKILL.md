@@ -9,17 +9,18 @@ Changes to code that runs on the target ECU/SoC must prove they don't regress
 latency, CPU, memory or GPU. The `hil` tool decides whether a change needs a
 HIL run, builds it, runs it on a rig and evaluates the result. You only call it.
 
-Use the MCP tools (`hil_check`, `hil_run`, `hil_wait`, `hil_status`, `hil_gate`)
+Use the MCP tools (`hil_check`, `hil_suggest`, `hil_run`, `hil_wait`, `hil_status`, `hil_gate`)
 when they are available, or the CLI: `python -m backend.hil <command>` (with
 agent-tracer on `PYTHONPATH`).
 
 ## When to run it
 
 - **While choosing an approach:** run `hil check` on each candidate. It uses no
-  rig time. If it reports high impact on a task with little headroom, write 2–3
-  alternatives and keep the one with the lowest predicted impact that passes
-  tests and keeps outputs identical. Record the comparison as an
-  `alternative.evaluated` event when your harness supports it.
+  rig time. If it reports medium or high impact, run `hil suggest`: it ranks
+  remedies with a predicted score, trade-off and how to prove each is safe.
+  Turn the top 2–3 into alternatives and keep the one with the lowest predicted
+  impact that passes tests and keeps outputs identical. Record the comparison
+  as an `alternative.evaluated` event when your harness supports it.
 - **Once the change is complete:** run `hil run` once, not after every edit.
   Each run spends rig budget.
 - **When a hook says "HIL gate":** do what it says. Don't work around it.
@@ -37,8 +38,11 @@ agent-tracer on `PYTHONPATH`).
 - **FAIL:**
   1. Read the regressed metrics and `.hil/jobs/<job>/profile.txt`. The top
      movers tell you which function got slower.
-  2. Fix that, or switch to a better alternative.
-  3. Run `hil check`, then `hil run` again.
+  2. Run `hil suggest`. Remedies for flags inside the slow functions are listed
+     first. `hil suggest --llm` adds patches that applied, scored lower and
+     passed the project's build and tests; review before applying them.
+  3. Apply a remedy, record it with `hil suggest --applied <remedy-id>`, then
+     `hil check` and `hil run` again.
 - **Pending, cancelled or rig failure:** the change is not cleared. A rig
   failure is not a verdict on your code; say so and leave the change uncleared.
   Don't claim it passed.

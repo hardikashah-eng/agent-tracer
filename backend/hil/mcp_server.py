@@ -3,7 +3,7 @@
     {"mcpServers": {"hil": {"command": "python3", "args": ["-m", "backend.hil.mcp_server"],
                             "env": {"PYTHONPATH": "/path/to/agent-tracer", "AGENT_HIL_PROJECT": "/path/to/project"}}}}
 
-Tools: hil_check, hil_run, hil_wait, hil_status, hil_cancel, hil_gate. Each
+Tools: hil_check, hil_run, hil_wait, hil_status, hil_cancel, hil_suggest, hil_gate. Each
 returns the same summary text as the CLI, plus the full JSON result.
 ``hil_run`` defaults to background mode, because a HIL job outlasts a tool call.
 """
@@ -33,6 +33,12 @@ TOOLS = [
      'inputSchema': {'type': 'object', 'properties': {'job': {'type': 'string'}}}},
     {'name': 'hil_cancel', 'description': 'Cancel a HIL job.',
      'inputSchema': {'type': 'object', 'properties': {'job': {'type': 'string'}}, 'required': ['job']}},
+    {'name': 'hil_suggest', 'description': 'Ranked remedies to reduce the HIL impact of the current change, each with a '
+     'predicted score, trade-off and how to prove it safe; targets functions a failed HIL run named. With llm=true, also '
+     'returns LLM-written patches that applied cleanly, scored lower and passed the verify command. Pass applied=<remedy id> '
+     'after applying a remedy so HIL can confirm it.',
+     'inputSchema': {'type': 'object', 'properties': {'llm': {'type': 'boolean', 'default': False},
+                                                      'applied': {'type': 'string'}}}},
     {'name': 'hil_gate', 'description': 'Is the current change cleared for finishing or pushing (HIL passed or not required)?',
      'inputSchema': {'type': 'object', 'properties': {}}},
 ]
@@ -53,6 +59,8 @@ def call_tool(name: str, args: dict, cwd: str | None = None) -> dict:
         return core.status(project, args.get('job'))
     if name == 'hil_cancel':
         return core.cancel(project, args['job'])
+    if name == 'hil_suggest':
+        return core.suggest(project, llm=args.get('llm', False), applied=args.get('applied'))
     if name == 'hil_gate':
         g = core.gate(project)
         return {**g, 'status': 'cleared' if g['satisfied'] else 'blocked', 'code': 0 if g['satisfied'] else 1,

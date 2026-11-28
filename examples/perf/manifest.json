@@ -1,0 +1,56 @@
+{
+  "tasks": [
+    {
+      "name": "brake_10ms",
+      "paths": [
+        "src/brake"
+      ],
+      "scenarios": [
+        "brake_highway",
+        "brake_emergency"
+      ],
+      "budgets": {
+        "latency_p99_ms": 8.0,
+        "cpu_pct": 60,
+        "deadline_misses": 0
+      }
+    },
+    {
+      "name": "perception_33ms",
+      "paths": [
+        "src/perception"
+      ],
+      "scenarios": [
+        "urban_night",
+        "highway_rain"
+      ],
+      "budgets": {
+        "latency_p99_ms": 30.0,
+        "gpu_mem_mb": 2048,
+        "deadline_misses": 0
+      }
+    },
+    {
+      "name": "planner_100ms",
+      "paths": [
+        "src/planner"
+      ],
+      "scenarios": [
+        "parking_lot"
+      ],
+      "budgets": {
+        "latency_p99_ms": 60.0
+      }
+    }
+  ],
+  "smoke_scenarios": [
+    "smoke_cruise"
+  ],
+  "target_hardware": [
+    "orin-x*"
+  ],
+  "protected_paths": [
+    "perf/*",
+    "hil/scenarios/*"
+  ]
+}

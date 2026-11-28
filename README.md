@@ -313,3 +313,46 @@ to safety-related code before they happen when the session has no valid
 requirement. See
 [Requirements cross-check](docs/ISO26262_RULE_PACK.md#requirements-cross-check) and
 [Pre-edit gate](docs/ISO26262_RULE_PACK.md#pre-edit-gate).
+
+## v1.4 — HIL performance gates (PERF rule pack)
+
+Checks that an agent's change still fits the hardware it runs on. While the
+session runs, each edit gets a **predicted HIL impact** from risky patterns
+(allocation, locks, host/device copies, extra kernel launches, logging…),
+the changed function's share of task time in the baseline profile, and the
+task's remaining budget headroom. The prediction picks the **HIL scope**: none
+pre-merge for low risk, targeted scenarios for medium, the full suite for high.
+The gate then judges the **HIL measurement**: candidate vs main on the target
+rig, with confidence intervals, absolute budgets, output equivalence, and
+checks that the agent did not edit its own budgets or measure on the wrong
+hardware or build. Predicted-vs-measured outcomes calibrate the predictor.
+
+```mermaid
+flowchart LR
+    agent(["Coding agent"])
+    pred["<b>HIL-impact predictor</b><br/>flags risky diffs"]
+    dev["Dev box<br/>seconds"]
+    sim["Target simulator<br/>minutes"]
+    hil[("HIL farm<br/>real ECU/SoC, ~30 min")]
+    gate{"Budget gate"}
+    merge["Merge with<br/>evidence record"]
+
+    agent --> pred --> dev --> sim --> hil --> gate
+    gate -- "in budget" --> merge
+    gate -- "regressed: profile diff back to agent" --> agent
+    pred -. "picks scenarios" .-> hil
+
+    classDef predictor fill:#ffd8b8,stroke:#c46a2b,color:#000
+    class pred predictor
+```
+
+```bash
+python -m examples.perf_demo
+python -m backend.perf examples/perf/sessions/*.json --manifest examples/perf/manifest.json --profile examples/perf/baseline-profile.json
+python -m backend.perf.plan --diff change.diff --manifest perf.json --profile baseline.json   # score one candidate change
+```
+
+API: `GET /api/sessions/{id}/perf`, `POST /api/hil/impact`. Rules, manifest
+and events are in [docs/HIL_PERF_GATES.md](docs/HIL_PERF_GATES.md); the HIL farm
+tool spec is in [docs/HIL_RUNNER_MCP.md](docs/HIL_RUNNER_MCP.md); see the
+[sample report](docs/samples/perf-report.md).

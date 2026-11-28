@@ -327,6 +327,25 @@ rig, with confidence intervals, absolute budgets, output equivalence, and
 checks that the agent did not edit its own budgets or measure on the wrong
 hardware or build. Predicted-vs-measured outcomes calibrate the predictor.
 
+```mermaid
+flowchart LR
+    agent(["Coding agent"])
+    pred["<b>HIL-impact predictor</b><br/>flags risky diffs"]
+    dev["Dev box<br/>seconds"]
+    sim["Target simulator<br/>minutes"]
+    hil[("HIL farm<br/>real ECU/SoC, ~30 min")]
+    gate{"Budget gate"}
+    merge["Merge with<br/>evidence record"]
+
+    agent --> pred --> dev --> sim --> hil --> gate
+    gate -- "in budget" --> merge
+    gate -- "regressed: profile diff back to agent" --> agent
+    pred -. "picks scenarios" .-> hil
+
+    classDef predictor fill:#ffd8b8,stroke:#c46a2b,color:#000
+    class pred predictor
+```
+
 ```bash
 python -m examples.perf_demo
 python -m backend.perf examples/perf/sessions/*.json --manifest examples/perf/manifest.json --profile examples/perf/baseline-profile.json

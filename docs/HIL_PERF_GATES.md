@@ -14,6 +14,58 @@ runs on. It works in three layers:
 
 Predictions route work. Only HIL measurements pass or fail a change.
 
+## Overview
+
+The pipeline from agent edit to merge. A regression goes back to the agent
+with a profile diff; the predictor picks which HIL scenarios to run.
+
+```mermaid
+flowchart LR
+    agent(["Coding agent"])
+    pred["<b>HIL-impact predictor</b><br/>flags risky diffs"]
+    dev["Dev box<br/>seconds"]
+    sim["Target simulator<br/>minutes"]
+    hil[("HIL farm<br/>real ECU/SoC, ~30 min")]
+    gate{"Budget gate"}
+    merge["Merge with<br/>evidence record"]
+
+    agent --> pred --> dev --> sim --> hil --> gate
+    gate -- "in budget" --> merge
+    gate -- "regressed: profile diff back to agent" --> agent
+    pred -. "picks scenarios" .-> hil
+
+    classDef predictor fill:#ffd8b8,stroke:#c46a2b,color:#000
+    class pred predictor
+```
+
+How the prediction reduces both the real impact and the test time:
+
+```mermaid
+flowchart TD
+    edit["Agent edit"] --> score["Predict impact per task<br/>patterns x hotness x headroom"]
+    score --> tight{"High impact on a task<br/>with little headroom?"}
+    tight -- "yes" --> alts["Write 2-3 alternatives"]
+    alts --> rank["Rank on cheap signals<br/>predictor, microbenchmark,<br/>simulator, compiler report"]
+    rank --> drop["Drop options that fail tests<br/>or change outputs"]
+    drop --> record["Record alternative.evaluated"]
+    record --> tier
+    tight -- "no" --> tier{"Tier"}
+    tier -- "low" --> nightly["No pre-merge HIL<br/>nightly full suite covers it"]
+    tier -- "medium" --> targeted["Affected tasks' scenarios<br/>+ smoke set, 5 reps"]
+    tier -- "high / forced" --> full["Full suite, 10 reps"]
+    targeted --> run["HIL run: candidate vs main<br/>same rig, early stop on clear CI"]
+    full --> run
+    run --> calib["Calibrate predictor<br/>confirmed / false alarm / surprise"]
+    nightly --> calib
+    calib -. "adjusts pattern weights" .-> score
+```
+
+The rig measures latency (p50/p99), deadline misses and jitter, CPU per core,
+peak heap and stack, GPU/NPU time and memory, DRAM bandwidth, and temperature,
+replaying recorded sensor logs at real rate. Baseline and candidate run on the
+same rig, alternating, with fixed clocks, and outputs must match the golden
+reference.
+
 ## Quick start
 
 ```bash

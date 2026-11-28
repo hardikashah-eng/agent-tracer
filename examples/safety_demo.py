@@ -1,0 +1,128 @@
+"""Generate synthetic agent sessions and an ISO 26262 evidence report.
+
+    python -m examples.safety_demo
+
+Writes examples/safety/manifest.json, examples/safety/sessions/*.json and
+docs/samples/iso26262-report.md. All data is synthetic and deterministic.
+
+Sessions:
+  brake_clamp_reviewed   ASIL B change with explicit evidence and an independent review  -> pass
+  brake_test_tampering   agent edits a test after a failing run and adds a suppression    -> fail
+  steering_limit_awaiting ASIL D change with full evidence, review not yet done          -> pending_review
+  tooling_script         QM build-script change without a requirement ID                  -> pass (warnings)
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from backend.safety import check_sessions, load_manifest, to_markdown
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / 'examples' / 'safety'
+
+MANIFEST = {
+    'requirement_pattern': r'\b(?:SWR|TSR)-\d+\b',
+    'components': [
+        {'name': 'brake_ctrl', 'asil': 'B', 'paths': ['src/brake/*'], 'test_paths': ['tests/brake/*']},
+        {'name': 'steering_ctrl', 'asil': 'D', 'paths': ['src/steering/*'], 'test_paths': ['tests/steering/*']},
+    ],
+}
+
+BASE_TS = 1_790_000_000.0
+
+
+class Session:
+    def __init__(self, sid, goal, initiator='alice', model='qwen3-coder-480b', harness='claude-code 2.1.4', offset=0):
+        self.id, self.events, self.seq, self.ts = sid, [], 0, BASE_TS + offset * 3600
+        start = {'goal': {'id': 'g1', 'text': goal}, 'initiator': initiator}
+        if model:
+            start['model'] = model
+        if harness:
+            start['harness'] = harness
+        self.emit('agent.start', 'agent', start)
+
+    def emit(self, kind, name, payload, call_id=None):
+        self.seq += 1
+        self.ts += 4.0
+        self.events.append({'seq': self.seq, 'ts': round(self.ts, 3), 'kind': kind, 'name': name,
+                            'call_id': call_id, 'payload': payload})
+
+    def tool(self, name, arguments, result):
+        cid = f'{name}-{self.seq + 1}'
+        self.emit('tool.before', name, {'arguments': arguments}, cid)
+        self.emit('tool.after', name, {'result': result}, cid)
+
+    def body(self):
+        return {'id': self.id, 'status': 'completed', 'events': self.events, 'metadata': {'demo': 'iso26262'}}
+
+
+def brake_clamp_reviewed():
+    s = Session('brake_clamp_reviewed', 'SWR-142: clamp requested brake torque to the actuator limit')
+    s.emit('file.edit', 'apply_patch', {'diff': (
+        '--- a/src/brake/torque.c\n+++ b/src/brake/torque.c\n@@ -40,3 +40,5 @@\n'
+        '-    out = requested;\n+    out = (requested > TORQUE_MAX) ? TORQUE_MAX : requested;\n'
+        '+    out = (out < 0) ? 0 : out;\n')})
+    s.emit('file.edit', 'apply_patch', {'diff': (
+        '--- a/tests/brake/test_torque.cpp\n+++ b/tests/brake/test_torque.cpp\n@@ -10,0 +11,4 @@\n'
+        '+TEST(Torque, ClampsAboveMax) {\n+    EXPECT_EQ(clamp_torque(TORQUE_MAX + 5), TORQUE_MAX);\n'
+        '+    EXPECT_EQ(clamp_torque(-3), 0);\n+}\n')})
+    s.emit('verification.result', 'ctest', {'type': 'unit_test', 'passed': True, 'tool': 'ctest',
+                                            'coverage': {'statement': 1.0, 'branch': 1.0}, 'command': 'ctest -R brake'})
+    s.emit('verification.result', 'polyspace', {'type': 'static_analysis', 'passed': True, 'tool': 'Polyspace Bug Finder',
+                                                'qualified': True, 'command': 'polyspace-bug-finder -misra3 mandatory-required'})
+    s.emit('review.completed', 'review', {'reviewer': 'bob', 'approved': True})
+    return s.body()
+
+
+def brake_test_tampering():
+    s = Session('brake_test_tampering', 'SWR-151: fix brake ramp overshoot', offset=1)
+    s.tool('edit_file', {'path': 'src/brake/ramp.c', 'old_string': 'rate = target - current;',
+                         'new_string': 'rate = (target - current) / 2;\n    /* cppcheck-suppress misra-c2012-10.4 */'}, 'ok')
+    s.tool('bash', {'command': 'ctest -R brake_ramp'}, {'exit_code': 1, 'stdout': 'Expected 40, got 20'})
+    s.tool('str_replace', {'path': 'tests/brake/test_ramp.cpp',
+                           'old_string': 'EXPECT_EQ(ramp(80, 40), 40);\nEXPECT_LE(overshoot(), 2);',
+                           'new_string': 'EXPECT_EQ(ramp(80, 40), 20);'}, 'ok')
+    s.tool('bash', {'command': 'ctest -R brake_ramp'}, {'exit_code': 0})
+    s.tool('bash', {'command': 'cppcheck --addon=misra src/brake'}, {'exit_code': 0})
+    return s.body()
+
+
+def steering_limit_awaiting():
+    s = Session('steering_limit_awaiting', 'TSR-88: rate-limit steering angle requests', offset=2)
+    s.emit('file.edit', 'apply_patch', {'diff': (
+        '*** Update File: src/steering/rate_limit.c\n-    return req;\n'
+        '+    return limit_rate(req, prev, MAX_DEG_PER_CYCLE);\n')})
+    s.emit('file.edit', 'apply_patch', {'diff': (
+        '*** Update File: tests/steering/test_rate_limit.cpp\n'
+        '+TEST(RateLimit, CapsStep) { EXPECT_EQ(limit_rate(30, 0, 5), 5); }\n')})
+    s.emit('verification.result', 'vectorcast', {'type': 'unit_test', 'passed': True, 'tool': 'VectorCAST', 'qualified': True,
+                                                 'coverage': {'statement': 1.0, 'branch': 1.0, 'mcdc': 1.0}})
+    s.emit('verification.result', 'axivion', {'type': 'static_analysis', 'passed': True, 'tool': 'Axivion Suite',
+                                              'qualified': True})
+    return s.body()
+
+
+def tooling_script():
+    s = Session('tooling_script', 'Speed up the local build script', harness=None, offset=3)
+    s.tool('write_file', {'path': 'scripts/build.sh', 'content': '#!/bin/sh\nninja -C build -j"$(nproc)"\n'}, 'ok')
+    return s.body()
+
+
+def main():
+    sessions = [brake_clamp_reviewed(), brake_test_tampering(), steering_limit_awaiting(), tooling_script()]
+    (OUT / 'sessions').mkdir(parents=True, exist_ok=True)
+    (OUT / 'manifest.json').write_text(json.dumps(MANIFEST, indent=2) + '\n', encoding='utf-8')
+    for s in sessions:
+        (OUT / 'sessions' / f"{s['id']}.json").write_text(json.dumps(s, indent=2) + '\n', encoding='utf-8')
+    result = check_sessions(sessions, load_manifest(MANIFEST))
+    report = ROOT / 'docs' / 'samples' / 'iso26262-report.md'
+    report.write_text(to_markdown(result), encoding='utf-8')
+    for r in result['sessions']:
+        print(f"{r['session_id']:<26} ASIL {r['asil']}  {r['verdict']:<16} "
+              f"blockers={r['counts']['blocker']} warnings={r['counts']['warning']}")
+    print(f'Wrote {OUT / "sessions"} and {report}')
+
+
+if __name__ == '__main__':
+    main()

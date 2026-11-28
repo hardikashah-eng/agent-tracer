@@ -1,0 +1,25 @@
+{
+  "requirement_pattern": "\\b(?:SWR|TSR)-\\d+\\b",
+  "components": [
+    {
+      "name": "brake_ctrl",
+      "asil": "B",
+      "paths": [
+        "src/brake/*"
+      ],
+      "test_paths": [
+        "tests/brake/*"
+      ]
+    },
+    {
+      "name": "steering_ctrl",
+      "asil": "D",
+      "paths": [
+        "src/steering/*"
+      ],
+      "test_paths": [
+        "tests/steering/*"
+      ]
+    }
+  ]
+}

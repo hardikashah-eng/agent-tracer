@@ -1,0 +1,69 @@
+"""CLI and CI gate: python -m backend.safety [files...] [--db path] --manifest safety.json [--format md|json] [--strict]
+
+Exit codes: 0 pass (or no code changes), 1 gate failed, 2 no sessions or bad input.
+With --require-review, a change still waiting for its independent review also fails the gate.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from ..advisor.model import load_sessions
+from . import check_sessions, load_manifest, to_markdown
+
+
+def _read_sessions(args) -> list[dict]:
+    sessions = []
+    for path in args.inputs:
+        for s in load_sessions(json.loads(Path(path).read_text(encoding='utf-8'))):
+            s.setdefault('id', Path(path).stem)
+            sessions.append(s)
+    if args.db:
+        from ..storage import SQLiteStore
+        store = SQLiteStore(args.db)
+        try:
+            sessions.extend(b for b in store.load() if not (b.get('metadata') or {}).get('analysis'))
+        finally:
+            store.close()
+    if args.session:
+        sessions = [s for s in sessions if s.get('id') in set(args.session)]
+    return sessions
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog='python -m backend.safety', description='ISO 26262 evidence check for agent sessions.')
+    parser.add_argument('inputs', nargs='*', help='Session JSON files ({id, events} or lists of them)')
+    parser.add_argument('--db', help='Agent Tracer SQLite database to include')
+    parser.add_argument('--session', action='append', default=[], help='Only check these session IDs (repeatable)')
+    parser.add_argument('--manifest', help='Safety manifest JSON (components, ASIL, requirements); defaults treat all code as QM')
+    parser.add_argument('--format', choices=('md', 'json'), default='md')
+    parser.add_argument('--strict', action='store_true', help='Warnings also fail the gate')
+    parser.add_argument('--require-review', action='store_true', help='A pending independent review fails the gate')
+    parser.add_argument('-o', '--output', help='Write the report to a file instead of stdout')
+    args = parser.parse_args(argv)
+    if not args.inputs and not args.db:
+        parser.error('provide session files and/or --db')
+    try:
+        manifest = load_manifest(args.manifest)
+        sessions = _read_sessions(args)
+    except (OSError, ValueError) as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
+    if not sessions:
+        print('No sessions found.', file=sys.stderr)
+        return 2
+    result = check_sessions(sessions, manifest, strict=args.strict)
+    out = to_markdown(result) if args.format == 'md' else json.dumps(result, indent=2, default=str) + '\n'
+    if args.output:
+        Path(args.output).write_text(out, encoding='utf-8')
+        print(f"Wrote {args.format} report for {len(sessions)} session(s); verdict {result['verdict']} -> {args.output}")
+    else:
+        sys.stdout.write(out)
+    failed = result['verdict'] == 'fail' or (args.require_review and result['verdict'] == 'pending_review')
+    return 1 if failed else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

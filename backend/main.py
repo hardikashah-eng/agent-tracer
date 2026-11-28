@@ -23,6 +23,8 @@ from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
 from .advisor.verify import evaluate_plan
 from .safety import check_session, load_baseline, load_manifest, preflight
+from .perf import check_session as check_perf, load_perf_manifest, load_profile
+from .perf.plan import score_diff
 from fastapi import Query
 from fastapi.responses import JSONResponse
 import json
@@ -237,6 +239,33 @@ def session_safety(sid: str, strict: bool = False):
 def safety_preflight(req: PreflightRequest):
     manifest = load_safety_manifest()
     return preflight(req.path, req.requirement_ids, manifest, load_requirements_baseline(manifest))
+
+def load_perf_inputs():
+    """Perf manifest, baseline profile and calibration ledger for the PERF rule pack."""
+    try:
+        manifest = load_perf_manifest(os.environ.get('AGENT_TRACER_PERF_MANIFEST'))
+        profile = load_profile(os.environ.get('AGENT_TRACER_PERF_PROFILE'))
+        cal = os.environ.get('AGENT_TRACER_PERF_CALIBRATION')
+        calibration = json.loads(Path(cal).read_text(encoding='utf-8')) if cal and Path(cal).exists() else None
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f'Could not read perf configuration: {exc}') from exc
+    return manifest, profile, calibration
+
+class ImpactRequest(BaseModel):
+    diff: str
+    functions: dict[str, list[str]] = Field(default_factory=dict)
+
+@app.get('/api/sessions/{sid}/perf')
+def session_perf(sid: str, strict: bool = False):
+    s = get_session(sid)
+    manifest, profile, calibration = load_perf_inputs()
+    return check_perf({'id': s.id, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}, manifest,
+                      profile=profile, calibration=calibration, strict=strict)
+
+@app.post('/api/hil/impact')
+def hil_impact(req: ImpactRequest):
+    manifest, profile, calibration = load_perf_inputs()
+    return score_diff(req.diff, manifest, profile, calibration, {k: set(v) for k, v in req.functions.items()})
 
 @app.get('/api/sessions/{sid}/provenance')
 def context_provenance(sid: str):

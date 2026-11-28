@@ -11,3 +11,4 @@ data/
 *.sqlite3-shm
 examples/advisor/sessions/
 examples/safety/sessions/
+examples/perf/sessions/

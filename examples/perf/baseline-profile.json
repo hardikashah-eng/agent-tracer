@@ -1,0 +1,34 @@
+{
+  "build": "main@4f2c1d0",
+  "rig": "orin-x-rig-02",
+  "tasks": {
+    "brake_10ms": {
+      "metrics": {
+        "latency_p99_ms": 7.0,
+        "cpu_pct": 48
+      },
+      "functions": {
+        "compute_torque": 0.31,
+        "log_state": 0.02
+      }
+    },
+    "perception_33ms": {
+      "metrics": {
+        "latency_p99_ms": 25.0,
+        "gpu_mem_mb": 1500
+      },
+      "functions": {
+        "preprocess": 0.18,
+        "nms_kernel": 0.22
+      }
+    },
+    "planner_100ms": {
+      "metrics": {
+        "latency_p99_ms": 30.0
+      },
+      "functions": {
+        "plan_path": 0.4
+      }
+    }
+  }
+}

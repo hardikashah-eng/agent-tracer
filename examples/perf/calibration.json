@@ -1,0 +1,13 @@
+{
+  "patterns": {
+    "heap_alloc": {
+      "flagged": 2,
+      "confirmed": 1
+    },
+    "host_device_sync": {
+      "flagged": 1,
+      "confirmed": 1
+    }
+  },
+  "surprises": 1
+}

@@ -43,6 +43,7 @@ class Edit:
     requirement_ids: list[str]
     tool: str
     source: str  # 'explicit' or 'inferred'
+    path_asil: str | None = None  # ASIL from the manifest path mapping, before requirement escalation
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Verification:
     coverage: dict
     command: str | None
     source: str
+    requirements: list = field(default_factory=list)  # requirement IDs this run verifies
 
     @property
     def key(self) -> tuple:
@@ -210,7 +212,8 @@ def extract(events: list, manifest: dict, metadata: dict | None = None) -> Facts
         info = classify_path(path, manifest)
         edits.append(Edit(seq=seq, path=info['path'], component=info['component'], asil=info['asil'],
                           is_test=info['is_test'], added=added, removed=removed,
-                          requirement_ids=req_ids or context.requirement_ids, tool=tool, source=source))
+                          requirement_ids=req_ids or context.requirement_ids, tool=tool, source=source,
+                          path_asil=info['asil']))
 
     for e in events:
         kind, p = e.get('kind', ''), e.get('payload') or {}
@@ -231,7 +234,8 @@ def extract(events: list, manifest: dict, metadata: dict | None = None) -> Facts
                 seq=e['seq'], type=str(p.get('type', 'unit_test')), passed=_passed(p),
                 tool=str(p.get('tool') or e.get('name') or 'unknown'),
                 qualified=p.get('qualified') if isinstance(p.get('qualified'), bool) else None,
-                coverage=_coverage(p.get('coverage')), command=p.get('command'), source='explicit'))
+                coverage=_coverage(p.get('coverage')), command=p.get('command'), source='explicit',
+                requirements=_as_list(p.get('requirements', p.get('verifies')))))
         elif kind == 'review.completed':
             approved = p.get('approved') if isinstance(p.get('approved'), bool) else str(p.get('decision', '')).lower() == 'approved'
             reviews.append(Review(seq=e['seq'], reviewer=p.get('reviewer'), approved=approved))

@@ -22,7 +22,7 @@ from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
 from .advisor.verify import evaluate_plan
-from .safety import check_session, load_manifest
+from .safety import check_session, load_baseline, load_manifest, preflight
 from fastapi import Query
 from fastapi.responses import JSONResponse
 import json
@@ -212,10 +212,31 @@ def load_safety_manifest():
     except (OSError, ValueError) as exc:
         raise HTTPException(500, f'Could not read AGENT_TRACER_SAFETY_MANIFEST: {exc}') from exc
 
+def load_requirements_baseline(manifest):
+    """Optional requirements baseline; enables requirement ID cross-checks."""
+    path = os.environ.get('AGENT_TRACER_REQUIREMENTS')
+    if not path:
+        return None
+    try:
+        return load_baseline(path, manifest.get('approved_statuses'))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f'Could not read AGENT_TRACER_REQUIREMENTS: {exc}') from exc
+
+class PreflightRequest(BaseModel):
+    path: str
+    requirement_ids: list[str] = Field(default_factory=list)
+
 @app.get('/api/sessions/{sid}/safety')
 def session_safety(sid: str, strict: bool = False):
     s = get_session(sid)
-    return check_session({'id': s.id, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}, load_safety_manifest(), strict=strict)
+    manifest = load_safety_manifest()
+    return check_session({'id': s.id, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}, manifest,
+                         strict=strict, requirements=load_requirements_baseline(manifest))
+
+@app.post('/api/safety/preflight')
+def safety_preflight(req: PreflightRequest):
+    manifest = load_safety_manifest()
+    return preflight(req.path, req.requirement_ids, manifest, load_requirements_baseline(manifest))
 
 @app.get('/api/sessions/{sid}/provenance')
 def context_provenance(sid: str):

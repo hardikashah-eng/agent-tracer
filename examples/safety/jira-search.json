@@ -1,0 +1,77 @@
+{
+  "exported_at": "2026-11-27T10:00:00Z",
+  "issues": [
+    {
+      "key": "SWR-142",
+      "fields": {
+        "summary": "Clamp requested brake torque to the actuator limit",
+        "status": {
+          "name": "Approved"
+        },
+        "customfield_10100": {
+          "value": "ASIL B"
+        },
+        "components": [
+          {
+            "name": "brake_ctrl"
+          }
+        ],
+        "customfield_10200": ""
+      }
+    },
+    {
+      "key": "SWR-151",
+      "fields": {
+        "summary": "Limit brake ramp overshoot to 2%",
+        "status": {
+          "name": "Approved"
+        },
+        "customfield_10100": {
+          "value": "ASIL B"
+        },
+        "components": [
+          {
+            "name": "brake_ctrl"
+          }
+        ],
+        "customfield_10200": "tests/brake/test_ramp.cpp"
+      }
+    },
+    {
+      "key": "TSR-88",
+      "fields": {
+        "summary": "Rate-limit steering angle requests",
+        "status": {
+          "name": "Approved"
+        },
+        "customfield_10100": {
+          "value": "ASIL D"
+        },
+        "components": [
+          {
+            "name": "steering_ctrl"
+          }
+        ],
+        "customfield_10200": ""
+      }
+    },
+    {
+      "key": "TSR-90",
+      "fields": {
+        "summary": "Filter steering torque sensor noise",
+        "status": {
+          "name": "Approved"
+        },
+        "customfield_10100": {
+          "value": "ASIL C"
+        },
+        "components": [
+          {
+            "name": "steering_ctrl"
+          }
+        ],
+        "customfield_10200": ""
+      }
+    }
+  ]
+}

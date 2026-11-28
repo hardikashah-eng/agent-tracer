@@ -1,4 +1,4 @@
-"""CLI and CI gate: python -m backend.safety [files...] [--db path] --manifest safety.json [--format md|json] [--strict]
+"""CLI and CI gate: python -m backend.safety [files...] [--db path] --manifest safety.json [--requirements reqs.json] [--format md|json] [--strict]
 
 Exit codes: 0 pass (or no code changes), 1 gate failed, 2 no sessions or bad input.
 With --require-review, a change still waiting for its independent review also fails the gate.
@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from ..advisor.model import load_sessions
-from . import check_sessions, load_manifest, to_markdown
+from . import check_sessions, load_baseline, load_manifest, to_markdown
 
 
 def _read_sessions(args) -> list[dict]:
@@ -38,6 +38,7 @@ def main(argv=None) -> int:
     parser.add_argument('--db', help='Agent Tracer SQLite database to include')
     parser.add_argument('--session', action='append', default=[], help='Only check these session IDs (repeatable)')
     parser.add_argument('--manifest', help='Safety manifest JSON (components, ASIL, requirements); defaults treat all code as QM')
+    parser.add_argument('--requirements', help='Requirements baseline JSON; enables requirement cross-checks (REQ rules)')
     parser.add_argument('--format', choices=('md', 'json'), default='md')
     parser.add_argument('--strict', action='store_true', help='Warnings also fail the gate')
     parser.add_argument('--require-review', action='store_true', help='A pending independent review fails the gate')
@@ -47,6 +48,7 @@ def main(argv=None) -> int:
         parser.error('provide session files and/or --db')
     try:
         manifest = load_manifest(args.manifest)
+        baseline = load_baseline(args.requirements, manifest.get('approved_statuses')) if args.requirements else None
         sessions = _read_sessions(args)
     except (OSError, ValueError) as exc:
         print(f'error: {exc}', file=sys.stderr)
@@ -54,7 +56,7 @@ def main(argv=None) -> int:
     if not sessions:
         print('No sessions found.', file=sys.stderr)
         return 2
-    result = check_sessions(sessions, manifest, strict=args.strict)
+    result = check_sessions(sessions, manifest, strict=args.strict, requirements=baseline)
     out = to_markdown(result) if args.format == 'md' else json.dumps(result, indent=2, default=str) + '\n'
     if args.output:
         Path(args.output).write_text(out, encoding='utf-8')

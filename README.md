@@ -356,3 +356,27 @@ API: `GET /api/sessions/{id}/perf`, `POST /api/hil/impact`. Rules, manifest
 and events are in [docs/HIL_PERF_GATES.md](docs/HIL_PERF_GATES.md); the HIL farm
 tool spec is in [docs/HIL_RUNNER_MCP.md](docs/HIL_RUNNER_MCP.md); see the
 [sample report](docs/samples/perf-report.md).
+
+## v1.5 — Running HIL from the agent loop
+
+One command takes a change from "the PERF gate says it needs HIL" to a verdict:
+`python -m backend.hil run` reads the working tree from git (uncommitted and
+untracked files included), decides whether HIL is needed, builds for the target
+with a content-addressed build id, submits the planned scenarios to the HIL
+runner, retries rig failures on another rig, evaluates the result with the PERF
+rules, records `hil.plan`, `build.completed` and `hil.result` into agent-tracer,
+and returns a short summary with the next step. `--background` returns a job id
+so the agent keeps working; finished results are reused for the same build.
+
+```bash
+python -m backend.hil check               # impact + plan, no rig time
+python -m backend.hil run --background    # submit if needed
+python -m backend.hil wait                # verdict, regressed metrics, profile diff path
+```
+
+Claude Code hooks (`python -m backend.hil.hook stop|pretool`) stop the agent
+from finishing or pushing while a change needs HIL and has no passing result.
+The same commands are exposed as MCP tools (`python -m backend.hil.mcp_server`),
+a mock farm lets you try the loop before the real farm is wired up, and the
+[`hil-loop` skill](skills/hil-loop/SKILL.md) teaches the agent the workflow. See
+[docs/HIL_AGENT_LOOP.md](docs/HIL_AGENT_LOOP.md).

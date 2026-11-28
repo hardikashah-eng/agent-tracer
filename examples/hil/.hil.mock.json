@@ -1,0 +1,17 @@
+{
+  "perf_manifest": "perf/manifest.json",
+  "profile": "perf/baseline-profile.json",
+  "calibration": ".hil/calibration.json",
+  "base_ref": "main",
+  "poll_seconds": 0,
+  "timeout_minutes": 1,
+  "build": {"command": "echo building $HIL_BUILD_ID", "artifact": "build/image.tar"},
+  "runner": {
+    "type": "mock",
+    "polls_until_done": 2,
+    "infra_failures": 1,
+    "tasks": {"brake_10ms": {"latency_p99_ms": {"baseline": 7.0, "sd": 0.03}}},
+    "effects": {"heap_alloc": 0.05, "host_device_sync": 0.09},
+    "functions": {"brake_10ms": "compute_torque"}
+  }
+}

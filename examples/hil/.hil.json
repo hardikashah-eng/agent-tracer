@@ -1,0 +1,18 @@
+{
+  "perf_manifest": "perf/manifest.json",
+  "profile": "perf/baseline-profile.json",
+  "calibration": ".hil/calibration.json",
+  "base_ref": "origin/main",
+  "build": {
+    "command": "bazel build --config=orin //app:image && ./tools/upload_image.sh bazel-bin/app/image.tar $HIL_BUILD_ID",
+    "artifact": "artifacts://hil-images/$HIL_BUILD_ID/image.tar",
+    "timeout_seconds": 3600
+  },
+  "runner": {"type": "http", "url": "https://hil-farm.example.internal/api", "token_env": "HIL_FARM_TOKEN"},
+  "budget": {"jobs_per_session": 4},
+  "retries": 2,
+  "poll_seconds": 30,
+  "timeout_minutes": 120,
+  "stop_block_limit": 2,
+  "tracer": {"url": "http://localhost:8000", "token_env": "AGENT_TRACER_INGEST_TOKEN", "session_env": "AGENT_TRACER_SESSION"}
+}

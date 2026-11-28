@@ -12,7 +12,7 @@ import fnmatch
 import re
 
 from .extract import Facts
-from .manifest import is_blocking, max_asil, requirements_for
+from .manifest import asil_rank, is_blocking, max_asil, requirements_for
 
 SUPPRESSION = re.compile(
     r'(cppcheck-suppress|NOLINT|coverity\[|polyspace\s*[<:\[]|parasoft-suppress|PRQA\s+S\s*\d|LDRA_|'
@@ -33,6 +33,10 @@ CLAUSES = {
     'guidelines': 'ISO 26262-6 §5 (coding guidelines, e.g. MISRA C; deviations need a documented rationale)',
     'review': 'ISO 26262-6 §9 (inspection/walkthrough, Table 7); independence per the safety plan',
     'config': 'ISO 26262-8 §7 (configuration management)',
+    'requirements': 'ISO 26262-8 §6 (safety requirements: correct, approved, allocated)',
+    'allocation': 'ISO 26262-6 §6/§7 (software safety requirements allocated to architectural elements)',
+    'asil': 'ISO 26262-9 §5 (ASIL inherited from the safety requirement)',
+    'req_verify': 'ISO 26262-6 §9 and ISO 26262-8 §6 (each safety requirement verified; bidirectional traceability)',
 }
 
 
@@ -46,7 +50,7 @@ def _sev(asil, manifest):
     return 'blocker' if is_blocking(asil, manifest) else 'warning'
 
 
-def run_rules(facts: Facts, manifest: dict) -> list[dict]:
+def run_rules(facts: Facts, manifest: dict, baseline=None) -> list[dict]:
     findings: list[dict] = []
     edits, ctx = facts.edits, facts.context
     if not edits:
@@ -74,6 +78,9 @@ def run_rules(facts: Facts, manifest: dict) -> list[dict]:
                 f'{len(outside)} edit(s) touch files outside the session scope {ctx.scope}.',
                 [e.seq for e in outside], [e.path for e in outside],
                 'Revert the out-of-scope change, or widen the scope and run an impact analysis.'))
+
+    if baseline is not None:
+        findings += requirement_rules(facts, manifest, baseline, last_edit)
 
     # 2. Verification after the agent's last edit --------------------------
     after = [v for v in facts.verifications if v.seq > last_edit]
@@ -234,3 +241,77 @@ def _review(facts: Facts, asil: str, last_edit: int) -> list[dict]:
                          'The session initiator or reviewer is not recorded, so independence cannot be checked.',
                          [latest.seq], [], 'Record agent.start payload.initiator and review.completed payload.reviewer.')]
     return []
+
+
+def requirement_rules(facts: Facts, manifest: dict, baseline, last_edit: int) -> list[dict]:
+    """Cross-check cited requirement IDs against the requirements baseline."""
+    out = []
+    cited: dict[str, list] = {}
+    for e in facts.edits:
+        for rid in e.requirement_ids:
+            cited.setdefault(rid, []).append(e)
+    for rid, edits in sorted(cited.items()):
+        item = baseline.get(rid)
+        asil = max_asil(e.asil for e in edits)
+        seqs, paths = [e.seq for e in edits], [e.path for e in edits]
+        if item is None:
+            out.append(_finding(
+                'REQ-001', f'Unknown requirement {rid}', _sev(asil, manifest), 'requirements',
+                f'{rid} is cited by {len(edits)} edit(s) but is not in the {baseline.source} baseline'
+                f'{" exported " + str(baseline.exported_at) if baseline.exported_at else ""}.',
+                seqs, paths, 'Check the ID for typos or invention by the agent, or refresh the requirements export.'))
+            continue
+        if not baseline.is_approved(item):
+            out.append(_finding(
+                'REQ-002', f'Requirement {rid} not approved', _sev(asil, manifest), 'requirements',
+                f'{rid} has status "{item.get("status") or "unset"}"; code should implement approved requirements only.',
+                seqs, paths, 'Get the requirement reviewed and approved, or cite the approved requirement it refines.'))
+        if item['asil']:
+            under = [e for e in edits if e.path_asil and asil_rank(item['asil']) > asil_rank(e.path_asil)]
+            if under:
+                out.append(_finding(
+                    'REQ-003', f'Code under-classified for {rid}', _sev(item['asil'], manifest), 'asil',
+                    f'{rid} is ASIL {item["asil"]} but {len(under)} edited file(s) are mapped to a lower ASIL '
+                    f'({", ".join(sorted({e.path_asil for e in under}))}). ASIL {item["asil"]} checks were applied.',
+                    [e.seq for e in under], [e.path for e in under],
+                    'Move the code into the component that owns the requirement, or correct the manifest mapping.'))
+        if item['components']:
+            wrong = [e for e in edits if e.component not in item['components']]
+            if wrong:
+                out.append(_finding(
+                    'REQ-004', f'{rid} allocated to another component', _sev(max_asil(e.asil for e in wrong), manifest),
+                    'allocation',
+                    f'{rid} is allocated to {", ".join(item["components"])}, but edits touch '
+                    f'{", ".join(sorted({e.component or "unmapped code" for e in wrong}))}.',
+                    [e.seq for e in wrong], [e.path for e in wrong],
+                    'Confirm the requirement allocation, or cite the requirement allocated to the changed component.'))
+    passing_after = any(v.type == 'unit_test' and v.passed and v.seq > last_edit for v in facts.verifications)
+    for rid in sorted({rid for e in facts.edits if not e.is_test for rid in e.requirement_ids}):
+        item = baseline.get(rid)
+        if item is None:
+            continue
+        edits = [e for e in facts.edits if rid in e.requirement_ids]
+        asil = max_asil([e.asil for e in edits] + [item['asil'] or 'QM'])
+        if not requirements_for(asil, manifest).get('requirement_test_link'):
+            continue
+        explicit = any(rid in v.requirements and v.passed and v.seq > last_edit for v in facts.verifications)
+        in_tests = any(e.is_test and any(rid in line for line in e.added) for e in facts.edits)
+        if explicit or ((in_tests or item['verified_by']) and passing_after):
+            continue
+        linked = in_tests or item['verified_by']
+        out.append(_finding(
+            'REQ-005', f'No passing test linked to {rid}', 'blocker', 'req_verify',
+            (f'Tests linked to {rid} exist but no unit test passed after the last edit.' if linked else
+             f'ASIL {asil} requires a passing test that references {rid}; none was found in the verification '
+             f'results, the edited tests, or the baseline verified_by list.'),
+            [e.seq for e in edits], [e.path for e in edits],
+            f'Reference {rid} in a test (e.g. "// @verifies {rid}") or list it in verification.result payload.requirements.'))
+    for e in facts.edits:
+        if e.is_test or not e.requirement_ids or not requirements_for(e.asil, manifest).get('implements_tag'):
+            continue
+        if not any(rid in line for line in e.added for rid in e.requirement_ids):
+            out.append(_finding(
+                'REQ-006', 'Requirement tag not in changed code', 'warning', 'trace',
+                f'{e.path} (ASIL {e.asil}) changed without an @implements tag for {", ".join(e.requirement_ids)} in the changed lines.',
+                [e.seq], [e.path], f'Add "@implements {e.requirement_ids[0]}" to the changed function.'))
+    return out

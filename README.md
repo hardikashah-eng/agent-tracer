@@ -286,7 +286,7 @@ test passes.
 
 ```bash
 python -m examples.safety_demo
-python -m backend.safety examples/safety/sessions/*.json --manifest examples/safety/manifest.json
+python -m backend.safety examples/safety/sessions/*.json --manifest examples/safety/manifest.json --requirements examples/safety/requirements.json
 python -m backend.safety --db data/agent-tracer.sqlite3 --manifest safety.json --require-review   # CI gate
 ```
 
@@ -298,3 +298,18 @@ safety assessor, not a compliance certificate. Manifest format,
 instrumentation contract and rules are in
 [docs/ISO26262_RULE_PACK.md](docs/ISO26262_RULE_PACK.md); see the
 [sample report](docs/samples/iso26262-report.md).
+
+### v1.3 — Requirement cross-checks and a pre-edit gate
+
+With `--requirements requirements.json` (or `AGENT_TRACER_REQUIREMENTS`), cited
+requirement IDs are checked against a frozen requirements baseline: unknown
+IDs, unapproved requirements, edits outside the component the requirement is
+allocated to, and implemented requirements with no passing linked test are
+flagged. Each edit takes the higher of its path ASIL and its requirement's
+ASIL, so the requirement drives the gates. Convert a Jira REST export with
+`python -m backend.safety.requirements`. A Claude Code `PreToolUse` hook
+(`python -m backend.safety.hook`) and `POST /api/safety/preflight` refuse edits
+to safety-related code before they happen when the session has no valid
+requirement. See
+[Requirements cross-check](docs/ISO26262_RULE_PACK.md#requirements-cross-check) and
+[Pre-edit gate](docs/ISO26262_RULE_PACK.md#pre-edit-gate).

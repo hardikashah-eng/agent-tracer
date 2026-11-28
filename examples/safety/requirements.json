@@ -1,0 +1,48 @@
+{
+  "source": "jira",
+  "exported_at": "2026-11-27T10:00:00Z",
+  "requirements": [
+    {
+      "id": "SWR-142",
+      "title": "Clamp requested brake torque to the actuator limit",
+      "status": "Approved",
+      "asil": "ASIL B",
+      "components": [
+        "brake_ctrl"
+      ],
+      "verified_by": []
+    },
+    {
+      "id": "SWR-151",
+      "title": "Limit brake ramp overshoot to 2%",
+      "status": "Approved",
+      "asil": "ASIL B",
+      "components": [
+        "brake_ctrl"
+      ],
+      "verified_by": [
+        "tests/brake/test_ramp.cpp"
+      ]
+    },
+    {
+      "id": "TSR-88",
+      "title": "Rate-limit steering angle requests",
+      "status": "Approved",
+      "asil": "ASIL D",
+      "components": [
+        "steering_ctrl"
+      ],
+      "verified_by": []
+    },
+    {
+      "id": "TSR-90",
+      "title": "Filter steering torque sensor noise",
+      "status": "Approved",
+      "asil": "ASIL C",
+      "components": [
+        "steering_ctrl"
+      ],
+      "verified_by": []
+    }
+  ]
+}

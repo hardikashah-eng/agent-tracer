@@ -1,4 +1,4 @@
-# ISO 26262 rule pack (v1) — evidence checks for agent-written code
+# ISO 26262 rule pack — evidence checks for agent-written code
 
 The rule pack reads captured agent sessions and checks whether each change to
 safety-related code left the evidence an ISO 26262 process expects:
@@ -34,17 +34,22 @@ or a test rerun until it passes.
 ## Quick start
 
 ```bash
-python -m examples.safety_demo     # writes examples/safety/{manifest.json,sessions/} and docs/samples/iso26262-report.md
-python -m backend.safety examples/safety/sessions/*.json --manifest examples/safety/manifest.json
+python -m examples.safety_demo     # writes examples/safety/{manifest.json,requirements.json,sessions/} and docs/samples/iso26262-report.md
+python -m backend.safety examples/safety/sessions/*.json --manifest examples/safety/manifest.json \
+    --requirements examples/safety/requirements.json
 python -m backend.safety --db data/agent-tracer.sqlite3 --manifest safety.json --format json -o safety.json
 ```
+
+Add `--requirements requirements.json` to cross-check cited requirement IDs
+against a requirements baseline (see [Requirements cross-check](#requirements-cross-check)).
 
 Exit codes make it a CI gate: `0` pass or no code changes, `1` gate failed,
 `2` no sessions or bad input. `--strict` also fails on warnings;
 `--require-review` fails while the independent review is still pending.
 
 API: `GET /api/sessions/{id}/safety?strict=false`. Set
-`AGENT_TRACER_SAFETY_MANIFEST` to the manifest path.
+`AGENT_TRACER_SAFETY_MANIFEST` to the manifest path and, optionally,
+`AGENT_TRACER_REQUIREMENTS` to the requirements baseline.
 
 Library:
 
@@ -83,13 +88,13 @@ inherits the ASIL of the component whose `test_paths` it matches.
 
 **Defaults** (override them to match your safety plan):
 
-| ASIL | Required verification after last edit | Coverage targets | Independent review |
-|---|---|---|---|
-| QM | none | none | no |
-| A | unit test, static analysis | statement 100% | no |
-| B | unit test, static analysis | statement, branch 100% | yes |
-| C | unit test, static analysis | statement, branch 100% | yes |
-| D | unit test, static analysis | statement, branch, MC/DC 100% | yes |
+| ASIL | Required verification after last edit | Coverage targets | Independent review | Requirement → test link |
+|---|---|---|---|---|
+| QM | none | none | no | no |
+| A | unit test, static analysis | statement 100% | no | no |
+| B | unit test, static analysis | statement, branch 100% | yes | yes |
+| C | unit test, static analysis | statement, branch 100% | yes | yes |
+| D | unit test, static analysis | statement, branch, MC/DC 100% | yes | yes |
 
 Coverage metrics follow the "highly recommended" entries of ISO 26262-6:2018
 Table 9. The standard does not set numeric targets or code-review independence
@@ -136,6 +141,14 @@ edit tool calls are not double counted; the same applies per verification type.
 | TAMPER-004 | A verification failed then passed with no edit in between (rerun until pass) | warning |
 | REVIEW-001 | An approved review after the last edit, by someone other than the session initiator | pending when absent; blocker when stale, rejected or not independent |
 | CONFIG-001 | Model and harness version are recorded | warning |
+| REQ-001 | Every cited requirement ID exists in the baseline | blocker at/above `blocking_asil` |
+| REQ-002 | Cited requirements are approved | blocker at/above `blocking_asil` |
+| REQ-003 | The edited code is not mapped below the requirement's ASIL (the requirement's ASIL is applied either way) | blocker at/above `blocking_asil` |
+| REQ-004 | Edits are in the component the requirement is allocated to | blocker at/above `blocking_asil` |
+| REQ-005 | Each implemented requirement has a passing test linked to it (ASILs with `requirement_test_link`) | blocker |
+| REQ-006 | Changed code carries an `@implements` tag (ASILs with `implements_tag`, off by default) | warning |
+
+REQ rules run only when a requirements baseline is provided.
 
 Each finding cites the ISO 26262 clause it supports, the evidence events and
 files, and a remediation.
@@ -144,6 +157,76 @@ files, and a remediation.
 `pending_review` (only the independent review is outstanding), `pass`, or
 `no_code_changes`.
 
+## Requirements cross-check
+
+With a requirements baseline, the requirement drives the gates, not just the
+file path:
+
+- **Effective ASIL.** Each edit gets the higher of its path ASIL (manifest) and
+  the ASIL of the requirements it cites. A QM-mapped file implementing an
+  ASIL C requirement gets ASIL C checks, and REQ-003 flags the mismatch.
+- **ID cross-check.** Cited IDs must exist (REQ-001), be approved (REQ-002) and
+  be allocated to the edited component (REQ-004).
+- **Requirement → test.** Each requirement implemented by a non-test edit
+  needs a passing test linked to it (REQ-005). A link is any of: a
+  `verification.result` with `"requirements": ["SWR-142"]` that passed after
+  the last edit; an edited test whose added lines contain the ID (for example
+  `// @verifies SWR-142`); or a `verified_by` entry in the baseline. The last
+  two also need a passing unit test after the last edit.
+- **Code → requirement.** Edits without a requirement are TRACE-001. Turn on
+  `implements_tag` per ASIL to also require `@implements <ID>` in changed lines
+  (REQ-006).
+
+The baseline is a frozen export taken when the check runs; its digest goes
+into the evidence record.
+
+```json
+{"source": "jira", "exported_at": "2026-11-27T10:00:00Z",
+ "requirements": [{"id": "SWR-142", "title": "Clamp brake torque", "status": "Approved",
+                   "asil": "B", "component": "brake_ctrl", "verified_by": ["tests/brake/test_torque.cpp"]}]}
+```
+
+`asil` accepts `B`, `ASIL B` or `ASIL-B`. `component` (or `components`) uses
+the manifest component names. Statuses that count as approved are set by the
+manifest's `approved_statuses` (default: approved, baselined, released,
+accepted, verified, done).
+
+Convert a Jira REST search response (`/rest/api/2/search` or `/rest/api/3/search`
+with the fields you need):
+
+```bash
+python -m backend.safety.requirements jira-search.json \
+    --asil-field customfield_10100 --verified-by-field customfield_10200 -o requirements.json
+```
+
+Polarion and DOORS exports can be mapped to the same JSON format.
+
+## Pre-edit gate
+
+The rules above run after the session. The pre-edit gate stops the problem
+before it happens: an edit to code at or above `blocking_asil` is refused
+unless the session cites a requirement that exists, is approved and is
+allocated to that component (with a baseline), or at least cites one (without).
+
+**Claude Code hook.** In the project's `.claude/settings.json`:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit",
+  "hooks": [{"type": "command", "command": "PYTHONPATH=/path/to/agent-tracer python3 -m backend.safety.hook"}]}]}}
+```
+
+Set `AGENT_TRACER_SAFETY_MANIFEST`, optionally `AGENT_TRACER_REQUIREMENTS`, and
+the session's requirement IDs in `AGENT_SAFETY_REQUIREMENTS` (comma separated)
+or a `.agent-safety.json` file (`{"requirements": ["SWR-142"]}`) in the project
+root. A refused edit exits with code 2 and returns the reasons to the agent. A
+manifest or baseline that is configured but unreadable blocks edits (fails
+closed); with no manifest configured, the hook allows everything.
+
+**Other harnesses.** Call `backend.safety.preflight(path, requirement_ids,
+manifest, baseline)` in-process, or `POST /api/safety/preflight` with
+`{"path": "src/brake/torque.c", "requirement_ids": ["SWR-142"]}`. The response
+has `allowed`, `asil`, `component`, `reasons` and `warnings`.
+
 ## Evidence record
 
 Every report carries:
@@ -151,6 +234,7 @@ Every report carries:
 - `trace_digest`: a SHA-256 hash chain over the captured events, so a later
   change to the stored trace is detectable;
 - `manifest_digest`: the manifest the check ran against;
+- `requirements_digest`: the requirements baseline, when one was used;
 - `report_digest`: a hash over the verdict, findings and the two digests.
 
 Store the JSON report with the change (for example as a CI artifact attached
@@ -165,6 +249,8 @@ to the pull request) to build an audit trail.
 - Assertion and suppression detection is pattern-based and language-agnostic, so expect some
   false positives (for example a comment mentioning `assert`).
 - Coverage is taken as reported; the rule pack does not compute it.
+- Requirement checks confirm links, status and allocation. They cannot prove the code implements the requirement
+  correctly; tests and review still do that. The baseline is only as good as the requirements tool behind it.
 - Thresholds, review independence and blocking levels must be agreed with your functional
   safety assessor.
 
@@ -172,5 +258,6 @@ to the pull request) to build an audit trail.
 
 - Debugger and sidecar panel for the safety report.
 - Impact-analysis check for edits to safety-related interfaces (ISO 26262-8 §8).
-- Requirement lookups against Jira/Polarion to confirm IDs exist and match the component.
+- Live Jira/Polarion lookups as an alternative to a frozen export.
+- Optional LLM judge comparing the diff with the requirement text to flag functionality the requirement did not ask for.
 - Additional rule packs (ASPICE, IEC 61508) on the same engine.

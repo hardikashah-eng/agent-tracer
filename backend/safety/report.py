@@ -6,6 +6,7 @@ import json
 
 from .extract import extract
 from .manifest import load_manifest, manifest_digest, max_asil, requirements_for
+from .requirements import Baseline, load_baseline
 from .rules import run_rules
 
 ENGINE = 'iso26262-rules-v1'
@@ -54,11 +55,39 @@ def _tool_confidence(verdict: str, findings: list[dict], facts, asil: str, manif
     }
 
 
-def check_session(session: dict, manifest: dict | None = None, *, strict: bool = False) -> dict:
+def _baseline(requirements, manifest) -> Baseline | None:
+    if requirements is None or isinstance(requirements, Baseline):
+        return requirements
+    return load_baseline(requirements, manifest.get('approved_statuses'))
+
+
+def _escalate(facts, baseline: Baseline) -> None:
+    """An edit inherits the highest ASIL of the requirements it implements."""
+    for e in facts.edits:
+        known = [baseline.get(r) for r in e.requirement_ids]
+        e.asil = max_asil([e.asil] + [item['asil'] for item in known if item and item['asil']])
+
+
+def _requirement_summary(facts, baseline: Baseline) -> list[dict]:
+    ids = sorted({r for e in facts.edits for r in e.requirement_ids} | set(facts.context.requirement_ids))
+    out = []
+    for rid in ids:
+        item = baseline.get(rid)
+        out.append({'id': rid, 'known': item is not None, 'status': item.get('status') if item else None,
+                    'approved': baseline.is_approved(item) if item else False, 'asil': item['asil'] if item else None,
+                    'components': item['components'] if item else [], 'title': item.get('title') if item else None})
+    return out
+
+
+def check_session(session: dict, manifest: dict | None = None, *, strict: bool = False, requirements=None) -> dict:
+    """Check one session. ``requirements`` is an optional baseline (path, dict or Baseline) that enables REQ rules."""
     manifest = manifest if manifest and 'asil_requirements' in manifest else load_manifest(manifest)
+    baseline = _baseline(requirements, manifest)
     events = session.get('events') or []
     facts = extract(events, manifest, session.get('metadata') or {})
-    findings = run_rules(facts, manifest)
+    if baseline is not None:
+        _escalate(facts, baseline)
+    findings = run_rules(facts, manifest, baseline)
     findings.sort(key=lambda f: (SEVERITY_ORDER[f['severity']], f['rule'], f['evidence_seqs'][:1]))
     asil = max_asil(e.asil for e in facts.edits) if facts.edits else 'QM'
     verdict = _verdict(findings, bool(facts.edits), strict)
@@ -69,9 +98,11 @@ def check_session(session: dict, manifest: dict | None = None, *, strict: bool =
         'strict': strict,
         'asil': asil,
         'components': sorted({e.component for e in facts.edits if e.component}),
-        'requirement_ids': facts.context.requirement_ids,
+        'requirement_ids': sorted({r for e in facts.edits for r in e.requirement_ids} | set(facts.context.requirement_ids)),
+        'requirements': _requirement_summary(facts, baseline) if baseline is not None else None,
         'counts': {s: sum(1 for f in findings if f['severity'] == s) for s in SEVERITY_ORDER},
-        'edits': [{'seq': e.seq, 'path': e.path, 'asil': e.asil, 'component': e.component, 'is_test': e.is_test,
+        'edits': [{'seq': e.seq, 'path': e.path, 'asil': e.asil, 'path_asil': e.path_asil, 'component': e.component,
+                   'is_test': e.is_test, 'requirement_ids': e.requirement_ids,
                    'lines_added': len(e.added), 'lines_removed': None if e.removed is None else len(e.removed),
                    'source': e.source} for e in facts.edits],
         'verifications': [{'seq': v.seq, 'type': v.type, 'passed': v.passed, 'tool': v.tool, 'qualified': v.qualified,
@@ -84,21 +115,39 @@ def check_session(session: dict, manifest: dict | None = None, *, strict: bool =
         'analyzed_through_seq': facts.last_seq,
         'limitations': LIMITATIONS,
     }
-    evidence = {'trace_digest': trace_digest(events), 'manifest_digest': manifest_digest(manifest), 'engine': ENGINE}
+    evidence = {'trace_digest': trace_digest(events), 'manifest_digest': manifest_digest(manifest), 'engine': ENGINE,
+                'requirements_digest': baseline.digest if baseline is not None else None,
+                'requirements_source': ({'source': baseline.source, 'exported_at': baseline.exported_at}
+                                        if baseline is not None else None)}
     evidence['report_digest'] = hashlib.sha256(json.dumps(
         {**evidence, 'verdict': verdict, 'findings': findings}, sort_keys=True, default=str).encode('utf-8')).hexdigest()
     report['evidence'] = evidence
     return report
 
 
-def check_sessions(sessions: list[dict], manifest: dict | None = None, *, strict: bool = False) -> dict:
+def check_sessions(sessions: list[dict], manifest: dict | None = None, *, strict: bool = False, requirements=None) -> dict:
     manifest = load_manifest(manifest) if not (manifest and 'asil_requirements' in manifest) else manifest
-    reports = [check_session(s, manifest, strict=strict) for s in sessions]
+    baseline = _baseline(requirements, manifest)
+    reports = [check_session(s, manifest, strict=strict, requirements=baseline) for s in sessions]
     verdicts = [r['verdict'] for r in reports]
     overall = ('fail' if 'fail' in verdicts else 'pending_review' if 'pending_review' in verdicts
                else 'pass' if 'pass' in verdicts else 'no_code_changes')
     return {'engine': ENGINE, 'verdict': overall, 'sessions': reports,
             'summary': {v: verdicts.count(v) for v in ('pass', 'pending_review', 'fail', 'no_code_changes')}}
+
+
+def _req_line(r: dict) -> str:
+    if not r['requirement_ids']:
+        return 'none recorded'
+    if r.get('requirements') is None:
+        return ', '.join(r['requirement_ids']) + ' (not checked against a baseline)'
+    parts = []
+    for q in r['requirements']:
+        if not q['known']:
+            parts.append(f"{q['id']} (unknown)")
+        else:
+            parts.append(f"{q['id']} ({q['status'] or 'no status'}, ASIL {q['asil'] or '?'})")
+    return ', '.join(parts)
 
 
 def _cell(value) -> str:
@@ -118,7 +167,7 @@ def to_markdown(result: dict) -> str:
     for r in reports:
         lines += [f"## Session {r['session_id']} — {r['verdict'].upper()} (ASIL {r['asil']})", '',
                   f"- Components: {', '.join(r['components']) or 'none (default ASIL)'}",
-                  f"- Requirements: {', '.join(r['requirement_ids']) or 'none recorded'}",
+                  f"- Requirements: {_req_line(r)}",
                   f"- Edits: {len(r['edits'])} ({sum(1 for e in r['edits'] if e['is_test'])} test files); "
                   f"verification runs: {len(r['verifications'])}; reviews: {len(r['reviews'])}",
                   f"- Agent: model {r['configuration']['model'] or 'unknown'}, harness {r['configuration']['harness'] or 'unknown'}", '']
@@ -138,7 +187,8 @@ def to_markdown(result: dict) -> str:
         if tc['reasons']:
             lines += ['Why TD1 is not established:', ''] + [f'- {_cell(x)}' for x in tc['reasons']] + ['']
         ev = r['evidence']
-        lines += [f"Evidence: trace `{ev['trace_digest'][:16]}`, manifest `{ev['manifest_digest'][:16]}`, "
+        req_ev = f", requirements `{ev['requirements_digest'][:16]}`" if ev.get('requirements_digest') else ''
+        lines += [f"Evidence: trace `{ev['trace_digest'][:16]}`, manifest `{ev['manifest_digest'][:16]}`{req_ev}, "
                   f"report `{ev['report_digest'][:16]}` ({ev['engine']}).", '']
     lines += ['---', ''] + [f'- {x}' for x in LIMITATIONS]
     return '\n'.join(lines) + '\n'

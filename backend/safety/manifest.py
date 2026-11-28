@@ -24,19 +24,23 @@ DEFAULT_MANIFEST: dict[str, Any] = {
     'test_path_patterns': ['test/*', 'tests/*', '*/test/*', '*/tests/*', 'test_*', '*/test_*', '*_test.*',
                            '*_tests.*', '*Test.*'],
     'asil_requirements': {
-        'QM': {'required_verification': [], 'coverage': {}, 'independent_review': False},
+        'QM': {'required_verification': [], 'coverage': {}, 'independent_review': False,
+               'requirement_test_link': False, 'implements_tag': False},
         'A': {'required_verification': ['unit_test', 'static_analysis'], 'coverage': {'statement': 1.0},
-              'independent_review': False},
+              'independent_review': False, 'requirement_test_link': False, 'implements_tag': False},
         'B': {'required_verification': ['unit_test', 'static_analysis'], 'coverage': {'statement': 1.0, 'branch': 1.0},
-              'independent_review': True},
+              'independent_review': True, 'requirement_test_link': True, 'implements_tag': False},
         'C': {'required_verification': ['unit_test', 'static_analysis'], 'coverage': {'statement': 1.0, 'branch': 1.0},
-              'independent_review': True},
+              'independent_review': True, 'requirement_test_link': True, 'implements_tag': False},
         'D': {'required_verification': ['unit_test', 'static_analysis'],
-              'coverage': {'statement': 1.0, 'branch': 1.0, 'mcdc': 1.0}, 'independent_review': True},
+              'coverage': {'statement': 1.0, 'branch': 1.0, 'mcdc': 1.0}, 'independent_review': True,
+              'requirement_test_link': True, 'implements_tag': False},
     },
     # Lowest ASIL at which an added suppression, an untraced edit, or a weakened test blocks the gate.
     # Below it these findings are warnings.
     'blocking_asil': 'A',
+    # Requirement statuses (case-insensitive) that count as approved in the requirements baseline.
+    'approved_statuses': ['approved', 'baselined', 'released', 'accepted', 'verified', 'done'],
 }
 
 

@@ -272,3 +272,29 @@ paired trials before adopting them.
 Details are in [docs/HARNESS_ADVISOR.md](docs/HARNESS_ADVISOR.md) sections 4–7.
 `python -m examples.advisor_demo` now also simulates a retry-guard rollout
 (ledger: realized) and a code-mode paired trial (verdict: confirmed).
+
+## v1.2 — ISO 26262 rule pack (evidence checks for agent-written code)
+
+Checks each captured session for the evidence an ISO 26262 process expects
+when an agent changes safety-related code: requirement traceability,
+verification **after the agent's last edit** (tests, qualified static
+analysis, coverage targets per ASIL), an independent review, and a record of
+the agent configuration. Because it sees the whole trajectory, it also flags
+what a diff cannot show: a test edited right after it failed, warning
+suppressions added, assertions removed or tests disabled, and reruns until a
+test passes.
+
+```bash
+python -m examples.safety_demo
+python -m backend.safety examples/safety/sessions/*.json --manifest examples/safety/manifest.json
+python -m backend.safety --db data/agent-tracer.sqlite3 --manifest safety.json --require-review   # CI gate
+```
+
+Exit code `1` fails the gate. API: `GET /api/sessions/{id}/safety` with
+`AGENT_TRACER_SAFETY_MANIFEST` set. Each report states whether it supports the
+TD1/TCL1 tool-confidence argument (ISO 26262-8 §11) and carries hash digests
+of the trace, manifest and findings. This is evidence for your functional
+safety assessor, not a compliance certificate. Manifest format,
+instrumentation contract and rules are in
+[docs/ISO26262_RULE_PACK.md](docs/ISO26262_RULE_PACK.md); see the
+[sample report](docs/samples/iso26262-report.md).

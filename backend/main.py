@@ -22,6 +22,7 @@ from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
 from .advisor.verify import evaluate_plan
+from .safety import check_session, load_manifest
 from fastapi import Query
 from fastapi.responses import JSONResponse
 import json
@@ -202,6 +203,19 @@ def advisor_ledger_delete(entry_id: str):
         raise HTTPException(404, 'Ledger entry not found')
     return {'deleted': entry_id}
 
+
+def load_safety_manifest():
+    """Safety manifest for the ISO 26262 rule pack; defaults treat all code as QM."""
+    path = os.environ.get('AGENT_TRACER_SAFETY_MANIFEST')
+    try:
+        return load_manifest(path)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(500, f'Could not read AGENT_TRACER_SAFETY_MANIFEST: {exc}') from exc
+
+@app.get('/api/sessions/{sid}/safety')
+def session_safety(sid: str, strict: bool = False):
+    s = get_session(sid)
+    return check_session({'id': s.id, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}, load_safety_manifest(), strict=strict)
 
 @app.get('/api/sessions/{sid}/provenance')
 def context_provenance(sid: str):

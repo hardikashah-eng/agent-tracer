@@ -1,5 +1,6 @@
 """Compare observed events within stable step and causal-parent scopes."""
-from collections import defaultdict
+from collections import defaultdict, deque
+import json
 
 IGNORED = {'request_id', 'call_id', 'parent_call_id', 'timestamp', 'ts'}
 START_KINDS = {'agent.start', 'agent.before', 'tool.before', 'llm.before'}
@@ -23,7 +24,40 @@ def link(event, key):
     return value if isinstance(value, str) and value else None
 
 
-def index_events(events):
+def signature(event):
+    return (event['kind'], event['name'],
+            json.dumps(normalize(event['payload']), sort_keys=True, separators=(',', ':')))
+
+
+def assign_siblings(group, baseline):
+    """Match unchanged observable calls before using start details or order."""
+    assigned = {}
+    available = {i: (start, full) for i, start, full in baseline}
+    for field in (2, 1):  # Full call first, then normalized start only.
+        by_signature = defaultdict(deque)
+        for slot, sigs in available.items():
+            by_signature[sigs[field - 1]].append(slot)
+        for cid, start, full in group:
+            if cid in assigned:
+                continue
+            matches = by_signature[(start, full)[field - 1]]
+            if matches:
+                slot = matches.popleft()
+                assigned[cid] = slot
+                del available[slot]
+    remaining = iter(available)
+    next_slot = max((slot for slot, _, _ in baseline), default=0)
+    for cid, _, _ in group:
+        if cid not in assigned:
+            slot = next(remaining, None)
+            if slot is None:
+                next_slot += 1
+                slot = next_slot
+            assigned[cid] = slot
+    return assigned
+
+
+def index_events(events, reference, *, baseline=False):
     observed = [e for e in events if not e['kind'].startswith('debug.')]
     starts = {}
     collisions = set()
@@ -36,10 +70,43 @@ def index_events(events):
     for cid in collisions:
         del starts[cid]
 
-    # Paths are constructed from parent identities rather than run-local call IDs.
-    # Reserve occurrence fallback for identical steps under identical parents.
-    next_call = defaultdict(int)
-    paths = {}
+    # Assign all repeated siblings together so scheduler order does not take
+    # precedence over observable call content. Run-local IDs only link events.
+    def parent_for(event):
+        parent = link(event, 'parent_call_id')
+        return parent if parent in starts or parent is None else ('unknown-parent',)
+
+    def base_for(event):
+        return (event['kind'].split('.', 1)[0], *identity(event))
+
+    siblings = defaultdict(list)
+    for cid, event in starts.items():
+        siblings[(parent_for(event), base_for(event))].append(cid)
+    call_events = defaultdict(list)
+    for e in observed:
+        cid = link(e, 'call_id')
+        if cid in starts:
+            call_events[cid].append(e)
+    paths, slots = {}, {}
+
+    def assign_group(cid, parent_path):
+        event = starts[cid]
+        base = base_for(event)
+        group = siblings[(parent_for(event), base)]
+        key = (parent_path, base)
+        recorded = reference.get(key, ())
+        # A unique call on each side aligns even when its arguments or output changed.
+        # Record details for a baseline singleton too: the candidate may add a sibling.
+        if len(group) == 1 and not baseline and len(recorded) == 1:
+            slots[cid] = recorded[0][0]
+            return
+        records = [(member, signature(starts[member]),
+                    tuple(signature(e) for e in call_events[member])) for member in group]
+        if baseline:
+            reference[key] = [(i, start, full) for i, (_, start, full) in enumerate(records, 1)]
+            slots.update((member, i) for i, (member, _, _) in enumerate(records, 1))
+        else:
+            slots.update(assign_siblings(records, recorded))
 
     def path_for(cid):
         if cid in paths:
@@ -54,11 +121,9 @@ def index_events(events):
             cid = link(starts[cid], 'parent_call_id')
         parent_path = paths.get(cid, () if cid is None else (('unknown-parent',),))
         for member in reversed(chain):
-            event = starts[member]
-            base = (event['kind'].split('.', 1)[0], *identity(event))
-            counter = (parent_path, base)
-            next_call[counter] += 1
-            parent_path = (*parent_path, (*base, next_call[counter]))
+            if member not in slots:
+                assign_group(member, parent_path)
+            parent_path = (*parent_path, (*base_for(starts[member]), slots[member]))
             paths[member] = parent_path
         return parent_path
 
@@ -78,7 +143,9 @@ def index_events(events):
 
 
 def compare(left, right):
-    a, b = index_events(left.events), index_events(right.events)
+    reference = {}
+    a = index_events(left.events, reference, baseline=True)
+    b = index_events(right.events, reference)
     differences = []
     # Baseline order keeps "first divergence" stable, including when the
     # candidate scheduler has interleaved sibling calls differently.
@@ -106,5 +173,5 @@ def compare(left, right):
     return dict(baseline_id=left.id, candidate_id=right.id, differences=differences,
                 first_divergence=differences[0] if differences else None,
                 metadata_differences={k: [left.metadata.get(k), right.metadata.get(k)] for k in left.metadata.keys() | right.metadata.keys() if left.metadata.get(k) != right.metadata.get(k)},
-                alignment='semantic step and parent path, with occurrence fallback; not semantic equivalence',
+                alignment='semantic step and parent path, repeated siblings by observed content first; not semantic equivalence',
                 ignored_fields=sorted(IGNORED), warning='First observed divergence is not proof of root cause.')

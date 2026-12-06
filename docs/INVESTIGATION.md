@@ -28,8 +28,11 @@ runs. IDs are unique within a run, not equivalent across different runs.
 including structured exception type/message. This helper is not used by replay.
 
 **Compare runs** aligns by explicit step IDs and a stable path of parent call
-identities before falling back to kind/name occurrence. An independently
-interleaved pair of identifiable branches need not show a divergence. Unlinked
+identities before falling back to kind/name occurrence. Repeated siblings
+under the same step and parent match exact normalized call observations first,
+then start inputs, then remaining occurrences. A different interleaving need
+not show a divergence; indistinguishable calls without captured evidence may
+still require occurrence matching. Unlinked
 events without stable steps still report order changes conservatively. Renamed
 tools, changed values, and missing or extra events remain visible. The report
 ignores timestamps/request/call IDs and is not a root-cause or semantic

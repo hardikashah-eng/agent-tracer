@@ -370,7 +370,7 @@ async def ws(websocket: WebSocket, sid: str):
         while True:
             try:
                 ev = await asyncio.wait_for(q.get(), timeout=30)
-            except TimeoutError:
+            except asyncio.TimeoutError:
                 if tracer.get(sid) is None:
                     await websocket.close(code=4404)
                     break

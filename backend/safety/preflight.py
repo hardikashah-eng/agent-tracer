@@ -30,7 +30,10 @@ def preflight(path: str, requirement_ids: list[str] | None, manifest: dict, base
             problem(f'Requirement(s) not in the {baseline.source} baseline: {", ".join(unknown)}.')
         draft = [r for r, item in known.items() if item and not baseline.is_approved(item)]
         if draft:
-            problem(f'Requirement(s) not approved: {", ".join(f"{r} ({known[r].get("status") or "no status"})" for r in draft)}.')
+            statuses = ', '.join(
+                f'{r} ({known[r].get("status") or "no status"})' for r in draft
+            )
+            problem(f'Requirement(s) not approved: {statuses}.')
         allocated = [item for item in known.values() if item and item['components']]
         if allocated and not any(info['component'] in item['components'] for item in allocated):
             owners = sorted({c for item in allocated for c in item['components']})

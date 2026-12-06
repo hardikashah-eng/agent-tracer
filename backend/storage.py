@@ -16,9 +16,14 @@ class SQLiteStore:
         self.db.commit()
 
     def save(self, session):
-        body = {k: getattr(session, k) for k in ('id', 'status', 'events', 'breakpoints', 'seq', 'state', 'metadata')}
+        self.save_many([session])
+
+    def save_many(self, sessions):
+        fields = ('id', 'status', 'events', 'breakpoints', 'seq', 'state', 'metadata')
+        rows = [(session.id, json.dumps({k: getattr(session, k) for k in fields}, allow_nan=False))
+                for session in sessions]
         with self.lock, self.db:
-            self.db.execute('INSERT OR REPLACE INTO sessions VALUES (?, ?)', (session.id, json.dumps(body, allow_nan=False)))
+            self.db.executemany('INSERT OR REPLACE INTO sessions VALUES (?, ?)', rows)
 
     def load(self):
         with self.lock:

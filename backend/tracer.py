@@ -49,6 +49,17 @@ class Tracer:
         s = Session(id=uuid.uuid4().hex, metadata=copy.deepcopy(metadata or {})); self.persist(s); self.sessions[s.id] = s
         return s
 
+    def import_timelines(self, timelines):
+        sessions = [Session(id=uuid.uuid4().hex, events=copy.deepcopy(events), seq=len(events),
+                            status='interrupted' if any(e['kind'].endswith('.incomplete') for e in events) else 'completed',
+                            metadata={'source': 'otlp-genai'}, restored=True)
+                    for events in timelines]
+        with self.lock:
+            if self.store:
+                self.store.save_many(sessions)
+            self.sessions.update((s.id, s) for s in sessions)
+        return sessions
+
     def emit(self, s: Session, kind: str, name: str, payload: dict | None = None):
         with self.lock:
             payload = copy.deepcopy(payload or {})

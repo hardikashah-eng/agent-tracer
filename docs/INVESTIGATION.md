@@ -172,3 +172,16 @@ coordination, generic container sandbox, real-model replay, automatic remediatio
 or infrastructure connectors are included. SQLite persistence does not make this
 a production-hardened multiuser service. Windows-compatible stdlib SQLite is used;
 Windows runtime validation still needs to be performed.
+
+### Import GenAI traces as an inspection-only session
+
+Send an OTLP/JSON ExportTraceServiceRequest to `POST /api/external/otlp` with
+`Content-Type: application/json` and the configured `X-Tracer-Token`. The reply
+contains the session IDs; open them in the run picker. No protobuf or live OTLP
+stream receiver is provided. Use GenAI operation attributes (`execute_tool`,
+`invoke_agent`, chat/model operations); tool display names come from
+`gen_ai.tool.name`. Each trace becomes its own session. The importer pairs by
+span ID, links through uncaptured wrapper spans, and shows a missing end time as
+incomplete rather than success. An imported session cannot resume: arguments,
+responses, prompts and arbitrary span attributes are not captured, so it cannot
+run recorded tool replay. The import cap is 2 MiB or 4,096 spans.

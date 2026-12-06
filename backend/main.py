@@ -1,7 +1,7 @@
 import asyncio
 import os
 import secrets
-from fastapi import Header
+from fastapi import Header, Request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +15,7 @@ from .agent import example_agent
 from .efficiency import analyze
 from .causal import provenance, experiment
 from .comparison import compare
+from .otlp import MAX_BODY, parse_otlp
 from .replay import export_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
@@ -112,6 +113,25 @@ async def ingest_event(sid: str, req: IngestRequest, x_tracer_token: str | None 
     if req.call_id: payload['call_id'] = req.call_id
     if req.parent_call_id: payload['parent_call_id'] = req.parent_call_id
     return tracer.emit(s, req.kind, req.name, payload)
+
+@app.post('/api/external/otlp')
+async def import_otlp(request: Request, x_tracer_token: str | None = Header(default=None)):
+    require_ingest_token(x_tracer_token)
+    if request.headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
+        raise HTTPException(415, 'OTLP/JSON required')
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BODY:
+            raise HTTPException(413, 'OTLP batch too large')
+        body.extend(chunk)
+    try:
+        timelines = parse_otlp(json.loads(body))
+    except (ValueError, RecursionError) as exc:
+        # Do not echo telemetry; malformed JSON can contain unexpected secrets.
+        raise HTTPException(422, 'Invalid or unsupported GenAI OTLP/JSON batch') from exc
+    sessions = tracer.import_timelines(timelines)
+    return {'sessions': [{'id': s.id, 'status': s.status, 'events': s.seq} for s in sessions]}
+
 
 @app.get('/api/sessions')
 def list_sessions():

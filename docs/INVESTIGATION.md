@@ -16,7 +16,7 @@ are committed before events are published. Do not run multiple backend workers.
 After restart, unfinished sessions are marked `interrupted`. Restored traces are
 inspectable but cannot resume execution. Python task stacks and hardware state
 are not restored. Terminal status, captured state, metadata, events, and
-breakpoints are stored. There is no retention/deletion policy yet. For backup,
+breakpoints are stored. Retention is disabled unless configured (see below). For backup,
 stop the server before copying the database (or use SQLite's backup API); copying
 only the main file while WAL writes are active can lose recent events.
 
@@ -185,3 +185,13 @@ span ID, links through uncaptured wrapper spans, and shows a missing end time as
 incomplete rather than success. An imported session cannot resume: arguments,
 responses, prompts and arbitrary span attributes are not captured, so it cannot
 run recorded tool replay. The import cap is 2 MiB or 4,096 spans.
+
+### Automatic terminal-session expiry
+
+Set `AGENT_TRACER_RETENTION_HOURS` to a positive number to expire completed,
+failed, cancelled, and interrupted sessions from SQLite and API listings. The
+window is measured from the last recorded event (from import time for OTLP).
+Active sessions are not deleted; a restart marks unfinished sessions
+interrupted. Expiry runs at startup, on session reads, and in an idle sweep.
+This is application-level retention, not guaranteed erasure from backups,
+browser caches, exported files, or historical SQLite WAL files.

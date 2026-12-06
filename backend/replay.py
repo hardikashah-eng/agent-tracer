@@ -83,6 +83,45 @@ def export_fixture(session, assertions):
     return fixture
 
 
+# Fixed paths and booleans only: user-selected free text, argument values,
+# arbitrary keys, model outputs, and caller IDs are never copied to exports.
+SAFE_BOOLEAN_PATHS = frozenset({
+    ('success',), ('passed',), ('ok',),
+    ('result', 'success'), ('result', 'passed'), ('result', 'ok'),
+})
+
+
+def export_safe_fixture(session, assertions):
+    """Export boolean response contracts, not full captured calls."""
+    captured = {c['call_id']: c for c in records(session.events)}
+    aliases = {}
+    calls = {}
+    cleaned = []
+    for a in assertions:
+        path = tuple(a.get('path', ()))
+        if path not in SAFE_BOOLEAN_PATHS or type(a.get('equals')) is not bool:
+            raise ValueError('Safe CI export supports allowlisted boolean success paths only')
+        cid = a['call_id']
+        if cid not in captured:
+            raise ValueError('Assertion references unknown call ID')
+        observed = captured[cid]['response']
+        for field in path:
+            observed = observed.get(field) if isinstance(observed, dict) else None
+        if type(observed) is not bool:
+            raise ValueError('Observed allowlisted field is missing or not boolean')
+        alias = aliases.setdefault(cid, f'call-{len(aliases) + 1}')
+        call = calls.setdefault(alias, dict(call_id=alias, name=alias, arguments={},
+                                            response={}, error=captured[cid]['error']))
+        target = call['response']
+        for field in path[:-1]:
+            target = target.setdefault(field, {})
+        target[path[-1]] = observed
+        cleaned.append(dict(call_id=alias, path=list(path), equals=a['equals']))
+    fixture = dict(schema_version=1, mode='safe-ci-contracts', calls=list(calls.values()), assertions=cleaned)
+    evaluate(fixture)
+    return fixture
+
+
 def intervention(fixture, call_id, replacement):
     baseline = evaluate(fixture)
     variant = evaluate(fixture, {call_id: replacement})

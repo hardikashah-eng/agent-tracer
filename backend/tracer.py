@@ -1,13 +1,13 @@
 import asyncio
 import copy
 import fnmatch
+import math
 import time
 import uuid
 import os
 from threading import RLock
 from .storage import SQLiteStore
 from dataclasses import dataclass, field
-from typing import Any
 
 
 @dataclass
@@ -25,28 +25,69 @@ class Session:
     state: dict = field(default_factory=dict)
     metadata: dict = field(default_factory=dict)
     restored: bool = False
+    recorded_at: float = field(default_factory=time.time)
     pending_calls: dict = field(default_factory=dict)
 
 
+TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'interrupted'})
+
+
 class Tracer:
-    def __init__(self, store=None):
+    def __init__(self, store=None, retention_seconds=None):
+        if retention_seconds is not None and (not math.isfinite(retention_seconds) or retention_seconds <= 0):
+            raise ValueError('Retention must be finite and positive')
+        self.retention_seconds = retention_seconds
         self.store = store
         self.lock = RLock()
         self.sessions: dict[str, Session] = {}
         if store:
             for body in store.load():
+                if 'recorded_at' not in body:
+                    body['recorded_at'] = max(
+                        (e['ts'] for e in body.get('events', []) if type(e.get('ts')) in (float, int) and math.isfinite(e['ts'])),
+                        default=time.time(),
+                    )
                 s = Session(**body, restored=True)
-                if s.status not in ('completed', 'failed', 'cancelled'):
+                if s.status not in TERMINAL:
                     s.status = 'interrupted'
                 self.sessions[s.id] = s
                 self.persist(s)
+            self.prune()
+
+    def prune(self, now=None):
+        if self.retention_seconds is None:
+            return []
+        cutoff = (time.time() if now is None else now) - self.retention_seconds
+        with self.lock:
+            expired = [sid for sid, s in self.sessions.items()
+                       if s.status in TERMINAL and s.recorded_at <= cutoff]
+            if self.store and expired:
+                self.store.delete(expired)
+            for sid in expired:
+                del self.sessions[sid]
+            return expired
+
+    def get(self, session_id):
+        with self.lock:
+            self.prune()
+            return self.sessions.get(session_id)
+
+    def all(self):
+        with self.lock:
+            self.prune()
+            return list(self.sessions.values())
 
     def persist(self, s):
-        if self.store:
-            self.store.save(s)
+        with self.lock:
+            if self.store and self.sessions.get(s.id) is s:
+                self.store.save(s)
 
     def create(self, metadata=None):
-        s = Session(id=uuid.uuid4().hex, metadata=copy.deepcopy(metadata or {})); self.persist(s); self.sessions[s.id] = s
+        s = Session(id=uuid.uuid4().hex, metadata=copy.deepcopy(metadata or {}))
+        with self.lock:
+            if self.store:
+                self.store.save(s)
+            self.sessions[s.id] = s
         return s
 
     def import_timelines(self, timelines):
@@ -79,13 +120,15 @@ class Tracer:
             if kind.endswith(('.error', '.failed')):
                 event['error'] = {'type': payload.get('error_type', 'unspecified'), 'message': str(payload.get('error', payload.get('exception', 'Failure reported'))), 'retryable': payload.get('retryable')}
             old_status = s.status
+            old_recorded_at = s.recorded_at
+            s.recorded_at = event['ts']
             if kind in ('agent.completed', 'agent.failed', 'agent.error', 'agent.cancelled'):
                 s.status = {'agent.error': 'failed'}.get(kind, kind.split('.')[1])
             s.events.append(event); s.seq += 1
             try:
                 self.persist(s)
             except Exception:
-                s.events.pop(); s.seq -= 1; s.status = old_status; s.pending_calls = old_pending
+                s.events.pop(); s.seq -= 1; s.status = old_status; s.pending_calls = old_pending; s.recorded_at = old_recorded_at
                 raise
         for q in tuple(s.subscribers):
             try: q.put_nowait(event)
@@ -118,4 +161,10 @@ class Tracer:
             s.resume_event.set()
         else: raise ValueError('Unknown command')
 
-tracer = Tracer(SQLiteStore(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3')))
+def configured_retention():
+    hours = os.environ.get('AGENT_TRACER_RETENTION_HOURS')
+    return None if hours is None else float(hours) * 3600
+
+
+tracer = Tracer(SQLiteStore(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3')),
+                retention_seconds=configured_retention())

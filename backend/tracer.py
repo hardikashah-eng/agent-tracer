@@ -39,6 +39,7 @@ class Tracer:
         self.retention_seconds = retention_seconds
         self.store = store
         self.lock = RLock()
+        self._clock_domain = f'local-monotonic:{uuid.uuid4().hex}'
         self.sessions: dict[str, Session] = {}
         if store:
             for body in store.load():
@@ -90,6 +91,19 @@ class Tracer:
             self.sessions[s.id] = s
         return s
 
+    def save_comparison_pin(self, snapshot):
+        # Commit a complete terminal snapshot atomically before publishing it.
+        s = Session(id=uuid.uuid4().hex, status='completed', seq=1,
+                    metadata={'analysis': 'comparison-baseline', 'source_session_id': snapshot['id'],
+                              'through_seq': snapshot['seq']},
+                    events=[{'seq': 1, 'ts': time.time(), 'kind': 'comparison.pinned',
+                             'name': 'comparison-baseline', 'payload': {'snapshot': snapshot}}])
+        with self.lock:
+            if self.store:
+                self.store.save(s)
+            self.sessions[s.id] = s
+        return s
+
     def import_timelines(self, timelines):
         sessions = [Session(id=uuid.uuid4().hex, events=copy.deepcopy(events), seq=len(events),
                             status='interrupted' if any(e['kind'].endswith('.incomplete') for e in events) else 'completed',
@@ -101,7 +115,7 @@ class Tracer:
             self.sessions.update((s.id, s) for s in sessions)
         return sessions
 
-    def emit(self, s: Session, kind: str, name: str, payload: dict | None = None):
+    def emit(self, s: Session, kind: str, name: str, payload: dict | None = None, *, external=False):
         with self.lock:
             payload = copy.deepcopy(payload or {})
             old_pending = copy.deepcopy(s.pending_calls)
@@ -117,6 +131,9 @@ class Tracer:
                     call_id = pending.pop()
             event = {'seq': s.seq + 1, 'ts': time.time(), 'kind': kind, 'name': name,
                      'call_id': call_id, 'parent_call_id': payload.get('parent_call_id'), 'payload': payload}
+            if not external:
+                event['clock_domain'] = self._clock_domain
+                event['source_time_ns'] = str(time.monotonic_ns())
             if kind.endswith(('.error', '.failed')):
                 event['error'] = {'type': payload.get('error_type', 'unspecified'), 'message': str(payload.get('error', payload.get('exception', 'Failure reported'))), 'retryable': payload.get('retryable')}
             old_status = s.status

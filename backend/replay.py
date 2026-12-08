@@ -122,6 +122,27 @@ def export_safe_fixture(session, assertions):
     return fixture
 
 
+def plan_intervention(fixture, call_id):
+    """List the exact effect-free replay plan, without evaluating any tool response."""
+    calls = fixture['calls']
+    ids = {call['call_id'] for call in calls}
+    if call_id not in ids:
+        raise ValueError('Unknown intervention call ID')
+    if any(assertion['call_id'] not in ids for assertion in fixture['assertions']):
+        raise ValueError('Assertion references unknown call ID')
+    return {
+        'mode': 'recorded-intervention-plan',
+        'external_calls': 0,
+        'calls': [
+            {'call_id': call['call_id'], 'name': call['name'],
+             'action': 'replace' if call['call_id'] == call_id else 'reuse-recording'}
+            for call in calls
+        ],
+        'assertion_count': len(fixture['assertions']),
+        'warning': 'Planning does not invoke tools, models or the recorded replay evaluator.',
+    }
+
+
 def intervention(fixture, call_id, replacement):
     baseline = evaluate(fixture)
     variant = evaluate(fixture, {call_id: replacement})

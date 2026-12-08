@@ -2,6 +2,9 @@ import {usageDetails} from './spanInsights.js';
 // Preserve timestamps: never infer nesting or pair ambiguous concurrent calls.
 export function buildSpans(events) {
   const sorted = events.filter(e => Number.isFinite(e.ts)).slice().sort((a,b)=>a.ts-b.ts || a.seq-b.seq);
+  const domains=new Set(sorted.map(e=>e.clock_domain).filter(Boolean));
+  const crossClock=domains.size>1;
+  const order=new Map(sorted.map((e,i)=>[e.seq,i]));
   const end = sorted.at(-1)?.ts ?? 0, pending = [], spans = [], markers = [];
   for (const e of sorted) {
     const [family, phase] = e.kind.split('.');
@@ -25,6 +28,17 @@ export function buildSpans(events) {
     while(p && !seen.has(p.id)){seen.add(p.id);s.depth++;p=byId.get(p.parent)}
     s.invalidParent=!!p;
     s.duration=Math.max(0,s.end-s.start);
+    let measured = false;
+    if (!s.open && s.event.clock_domain && s.event.clock_domain===s.finish?.clock_domain
+        && /^[0-9]{1,20}$/.test(s.event.source_time_ns)
+        && /^[0-9]{1,20}$/.test(s.finish.source_time_ns)) {
+      const ns = BigInt(s.finish.source_time_ns)-BigInt(s.event.source_time_ns);
+      if (ns >= 0n) { s.elapsed = Number(ns)/1e9; measured = true; }
+    }
+    if (!measured) s.elapsed = !s.open && !crossClock && !s.event.clock_domain
+      && !s.finish?.clock_domain ? s.duration : null;
+    s.firstOrder=order.get(s.event.seq);
+    s.lastOrder=s.open?sorted.length-1:order.get(s.finish.seq);
   }
   // A row per parent depth, with extra lanes for overlapping siblings.
   const rows=[];
@@ -36,11 +50,11 @@ export function buildSpans(events) {
     }
     rows.push(...lanes);
   }
-  return {spans,markers,start:sorted[0]?.ts??0,end,rows:rows.length};
+  return {spans,markers,start:sorted[0]?.ts??0,end,rows:rows.length,crossClock,positions:sorted.length};
 }
-export function observedSummary({spans,start,end}) {
-  const calls=spans.filter(s=>s.family!=='agent'&&!s.open).sort((a,b)=>b.duration-a.duration);
-  if(!calls.length)return 'Waiting for completed LLM or tool calls.';
+export function observedSummary({spans,start,end,crossClock}) {
+  const calls=spans.filter(s=>s.family!=='agent'&&!s.open&&s.elapsed!==null).sort((a,b)=>b.elapsed-a.elapsed);
+  if(!calls.length)return 'No completed LLM or tool calls with measured timing yet.';
   const s=calls[0], errors=spans.filter(s=>s.error).length;
-  return `Longest observed call: ${s.name} (${(s.duration*1000).toFixed(0)} ms${end>start ? `, ${Math.round(s.duration/(end-start)*100)}% of trace elapsed time` : ''}). ${errors} failed calls. Overlapping durations are not additive; this identifies timing, not root cause.`;
+  return `Longest observed call: ${s.name} (${(s.elapsed*1000).toFixed(0)} ms${!crossClock&&end>start ? `, ${Math.round(s.elapsed/(end-start)*100)}% of trace elapsed time` : ''}). ${errors} failed calls. Overlapping durations are not additive; this identifies timing, not root cause.`;
 }

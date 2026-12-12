@@ -1,0 +1,8 @@
+# Lint gate used by .github/workflows/tests.yml.
+# Start with rules that catch real bugs (syntax errors, undefined names, invalid
+# comparisons) so the gate is green on today's code; widen the selection in later PRs.
+target-version = "py310"
+extend-exclude = ["frontend/node_modules"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82"]

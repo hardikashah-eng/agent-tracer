@@ -27,11 +27,17 @@ runs. IDs are unique within a run, not equivalent across different runs.
 `TelemetryClient.tool(name, arguments, function)` records a synchronous live tool,
 including structured exception type/message. This helper is not used by replay.
 
-**Compare runs** aligns kind + step_id (or name) + occurrence, detects sequence
-insertions/deletions and payload changes, and ignores timestamps/request/call IDs.
-It reports the first observed difference and metadata differences. It does not
-infer semantic equivalence or claim the first difference caused the failure.
-Secrets and volatile business fields are not automatically normalized/redacted.
+**Compare runs** aligns by explicit step IDs and a stable path of parent call
+identities before falling back to kind/name occurrence. Repeated siblings
+under the same step and parent match exact normalized call observations first,
+then start inputs, then remaining occurrences. A different interleaving need
+not show a divergence; indistinguishable calls without captured evidence may
+still require occurrence matching. Unlinked
+events without stable steps still report order changes conservatively. Renamed
+tools, changed values, and missing or extra events remain visible. The report
+ignores timestamps/request/call IDs and is not a root-cause or semantic
+equivalence test. Secrets and volatile business fields are not automatically
+normalized or redacted in the local comparison view.
 
 ## v0.8: recorded replay and regression fixtures
 

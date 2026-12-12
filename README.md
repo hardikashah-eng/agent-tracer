@@ -66,7 +66,7 @@ This sample assumes the harness runs in the **same Python process and event loop
 
 ## Limits and security
 
-Development prototype, not production-hardened: SQLite-backed captured session storage, no authentication, no redaction, no trace retention policy, no distributed workers, and no deterministic model replay. The example agent deliberately simulates LLM/tool calls and reports synthetic token counts. Never expose the server publicly or send secrets in trace payloads. The `step` control is checkpoint-level stepping, not Python source-line stepping or stepping inside model inference. Captured sessions survive restart; unfinished runs become interrupted and cannot resume.
+Development prototype, not production-hardened: SQLite-backed captured session storage, no general authentication, no live-payload redaction, no distributed workers, and no deterministic model replay. The example agent deliberately simulates LLM/tool calls and reports synthetic token counts. Never expose the server publicly or send secrets in trace payloads. The `step` control is checkpoint-level stepping, not Python source-line stepping or stepping inside model inference. Captured sessions survive restart unless optional terminal-session retention is configured; unfinished runs become interrupted and cannot resume.
 
 ## Context Evolution Explorer
 

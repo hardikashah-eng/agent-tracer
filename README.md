@@ -15,7 +15,21 @@ and troubleshooting.
 
 [Run comparison, durable traces, recorded replay, regression export, and infrastructure trials](docs/INVESTIGATION.md) are now available. See the guide for execution boundaries and examples.
 
-## Start
+## Quick start: one command
+
+```bash
+pipx install git+https://github.com/hardikashah-eng/agent-tracer   # or: pip install .  in a checkout
+agent-tracer open
+```
+
+One process serves the API, the WebSocket and the built UI on http://localhost:8000
+(the next free port if 8000 is taken) and opens your browser. Traces are kept in
+`~/.agent-tracer/agent-tracer.sqlite3` (`--db` or `AGENT_TRACER_HOME` to change).
+The install builds the UI when Node 20+ is present; release wheels already contain it.
+`agent-tracer serve` skips the browser. The server has no authentication, so it binds to
+127.0.0.1 unless you pass `--allow-remote`. Design: [docs/design/2026-12-12-one-command-open.md](docs/design/2026-12-12-one-command-open.md).
+
+## Start (development, two terminals)
 
 Terminal 1 (from repository root):
 
@@ -36,7 +50,7 @@ npm run dev
 
 Open **http://localhost:5173**. Click **New run** with *Pause at agent start* checked, then use **Step** or **Resume**. Add `tool.before` breakpoints to stop before tools. The API is documented at http://localhost:8000/docs.
 
-To serve the compiled UI directly from FastAPI: `cd frontend && npm run build`, then visit http://localhost:8000.
+To serve the compiled UI directly from FastAPI: `cd frontend && npm run build` (or `python tools/bundle_ui.py`), then visit http://localhost:8000.
 
 ## Integrate with your own harness
 

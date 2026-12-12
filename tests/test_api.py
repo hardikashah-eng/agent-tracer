@@ -20,7 +20,7 @@ def test_external_ingestion_and_websocket(monkeypatch):
 def test_compiled_frontend_routes():
     from backend.main import DIST
     import pytest
-    if not DIST.is_dir():
+    if DIST is None:
         pytest.skip('Run npm run build first to verify compiled UI')
     with TestClient(app) as client:
         for page in ('/', '/sidecar.html'):

@@ -167,7 +167,7 @@ lab; it is separate from recorded interventions and observed paired-trial analys
 
 Local trusted use only. The ingest token still protects external write endpoints
 only; other routes and WebSockets remain unauthenticated. Traces/fixtures can
-contain sensitive data. No automatic redaction, encryption, retention, multiworker
+contain sensitive data. Only pattern-based secret redaction (see [REDACTION.md](REDACTION.md)); no encryption, retention, multiworker
 coordination, generic container sandbox, real-model replay, automatic remediation,
 or infrastructure connectors are included. SQLite persistence does not make this
 a production-hardened multiuser service. Windows-compatible stdlib SQLite is used;

@@ -16,7 +16,7 @@ are committed before events are published. Do not run multiple backend workers.
 After restart, unfinished sessions are marked `interrupted`. Restored traces are
 inspectable but cannot resume execution. Python task stacks and hardware state
 are not restored. Terminal status, captured state, metadata, events, and
-breakpoints are stored. There is no retention/deletion policy yet. For backup,
+breakpoints are stored. Retention is disabled unless configured (see below). For backup,
 stop the server before copying the database (or use SQLite's backup API); copying
 only the main file while WAL writes are active can lose recent events.
 
@@ -172,3 +172,26 @@ coordination, generic container sandbox, real-model replay, automatic remediatio
 or infrastructure connectors are included. SQLite persistence does not make this
 a production-hardened multiuser service. Windows-compatible stdlib SQLite is used;
 Windows runtime validation still needs to be performed.
+
+### Import GenAI traces as an inspection-only session
+
+Send an OTLP/JSON ExportTraceServiceRequest to `POST /api/external/otlp` with
+`Content-Type: application/json` and the configured `X-Tracer-Token`. The reply
+contains the session IDs; open them in the run picker. No protobuf or live OTLP
+stream receiver is provided. Use GenAI operation attributes (`execute_tool`,
+`invoke_agent`, chat/model operations); tool display names come from
+`gen_ai.tool.name`. Each trace becomes its own session. The importer pairs by
+span ID, links through uncaptured wrapper spans, and shows a missing end time as
+incomplete rather than success. An imported session cannot resume: arguments,
+responses, prompts and arbitrary span attributes are not captured, so it cannot
+run recorded tool replay. The import cap is 2 MiB or 4,096 spans.
+
+### Automatic terminal-session expiry
+
+Set `AGENT_TRACER_RETENTION_HOURS` to a positive number to expire completed,
+failed, cancelled, and interrupted sessions from SQLite and API listings. The
+window is measured from the last recorded event (from import time for OTLP).
+Active sessions are not deleted; a restart marks unfinished sessions
+interrupted. Expiry runs at startup, on session reads, and in an idle sweep.
+This is application-level retention, not guaranteed erasure from backups,
+browser caches, exported files, or historical SQLite WAL files.

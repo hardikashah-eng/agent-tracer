@@ -1,7 +1,8 @@
 import asyncio
 import os
 import secrets
-from fastapi import Header
+from contextlib import asynccontextmanager, suppress
+from fastapi import Header, Request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,7 +16,8 @@ from .agent import example_agent
 from .efficiency import analyze
 from .causal import provenance, experiment
 from .comparison import compare
-from .replay import export_fixture, evaluate, intervention
+from .otlp import MAX_BODY, parse_otlp
+from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
 from .advisor import analyze_sessions
@@ -41,7 +43,25 @@ def load_catalog():
     except (OSError, ValueError) as exc:
         raise HTTPException(500, f'Could not read AGENT_TRACER_TOOL_CATALOG: {exc}') from exc
 
-app = FastAPI(title='Agent Tracer', version='1.1.0')
+async def _retention_sweep():
+    while True:
+        await asyncio.sleep(max(1, min(60, tracer.retention_seconds)))
+        tracer.prune()
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    sweep = asyncio.create_task(_retention_sweep()) if tracer.retention_seconds is not None else None
+    try:
+        yield
+    finally:
+        if sweep:
+            sweep.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweep
+
+
+app = FastAPI(title='Agent Tracer', version='1.1.0', lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'], allow_credentials=True, allow_methods=['*'], allow_headers=['*'])
 
 class SessionMetadata(BaseModel):
@@ -74,7 +94,7 @@ class Command(BaseModel):
     action: str
 
 def get_session(sid):
-    s = tracer.sessions.get(sid)
+    s = tracer.get(sid)
     if not s: raise HTTPException(404, 'Session not found')
     return s
 
@@ -113,9 +133,28 @@ async def ingest_event(sid: str, req: IngestRequest, x_tracer_token: str | None 
     if req.parent_call_id: payload['parent_call_id'] = req.parent_call_id
     return tracer.emit(s, req.kind, req.name, payload)
 
+@app.post('/api/external/otlp')
+async def import_otlp(request: Request, x_tracer_token: str | None = Header(default=None)):
+    require_ingest_token(x_tracer_token)
+    if request.headers.get('content-type', '').split(';', 1)[0].lower() != 'application/json':
+        raise HTTPException(415, 'OTLP/JSON required')
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BODY:
+            raise HTTPException(413, 'OTLP batch too large')
+        body.extend(chunk)
+    try:
+        timelines = parse_otlp(json.loads(body))
+    except (ValueError, RecursionError) as exc:
+        # Do not echo telemetry; malformed JSON can contain unexpected secrets.
+        raise HTTPException(422, 'Invalid or unsupported GenAI OTLP/JSON batch') from exc
+    sessions = tracer.import_timelines(timelines)
+    return {'sessions': [{'id': s.id, 'status': s.status, 'events': s.seq} for s in sessions]}
+
+
 @app.get('/api/sessions')
 def list_sessions():
-    return [{'id': s.id, 'status': s.status, 'events': len(s.events), 'metadata': s.metadata, 'restored': s.restored} for s in tracer.sessions.values()]
+    return [{'id': s.id, 'status': s.status, 'events': len(s.events), 'metadata': s.metadata, 'restored': s.restored} for s in tracer.all()]
 
 @app.get('/api/sessions/{sid}/diagnosis')
 async def diagnosis(sid: str):
@@ -136,7 +175,7 @@ judge_cache: dict = {}
 def _chosen_sessions(session_id):
     if session_id:
         return [get_session(sid) for sid in session_id]
-    return [s for s in tracer.sessions.values() if not (s.metadata or {}).get('analysis')]
+    return [s for s in tracer.all() if not (s.metadata or {}).get('analysis')]
 
 def _run_advisor(chosen, use_judge=False, plans=3):
     judge = None
@@ -321,7 +360,7 @@ async def command(sid: str, cmd: Command):
 
 @app.websocket('/ws/sessions/{sid}')
 async def ws(websocket: WebSocket, sid: str):
-    s = tracer.sessions.get(sid)
+    s = tracer.get(sid)
     if not s:
         await websocket.close(code=4404); return
     await websocket.accept()
@@ -329,7 +368,16 @@ async def ws(websocket: WebSocket, sid: str):
     try:
         await websocket.send_json({'type': 'snapshot', 'data': snapshot(s)})
         while True:
-            ev = await q.get()
+            try:
+                ev = await asyncio.wait_for(q.get(), timeout=30)
+            except asyncio.TimeoutError:
+                if tracer.get(sid) is None:
+                    await websocket.close(code=4404)
+                    break
+                continue
+            if tracer.get(sid) is None:
+                await websocket.close(code=4404)
+                break
             await websocket.send_json({'type': 'event', 'data': ev, 'status': s.status, 'paused': s.paused})
     except (WebSocketDisconnect, RuntimeError): pass
     finally: s.subscribers.discard(q)
@@ -362,7 +410,7 @@ async def compare_runs(baseline: str, candidate: str):
 
 @app.get('/api/infrastructure')
 async def infrastructure():
-    return correlate(list(tracer.sessions.values()))
+    return correlate(list(tracer.all()))
 
 @app.get('/api/experiment-plan')
 async def plan(baseline: str, candidate: str):
@@ -386,7 +434,13 @@ def fixture_for(sid, req):
 
 @app.post('/api/sessions/{sid}/regression')
 async def regression(sid: str, req: ReplayRequest):
-    return JSONResponse(fixture_for(sid, req), headers={'Content-Disposition': 'attachment; filename="regression.json"'})
+    try:
+        fixture = export_safe_fixture(get_session(sid), [a.model_dump() for a in req.assertions])
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return JSONResponse(fixture, headers={
+        'Content-Disposition': 'attachment; filename="regression.json"', 'Cache-Control': 'no-store',
+    })
 
 @app.post('/api/sessions/{sid}/replay')
 async def replay(sid: str, req: ReplayRequest):

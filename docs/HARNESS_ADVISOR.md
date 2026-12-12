@@ -52,7 +52,10 @@ captured sessions ──► 1. decompose ──► 2. detect ──► 3. recomm
    semantic conventions (`gen_ai.usage.*`, `gen_ai.tool.name`,
    `mcp.method.name`, `tools/call {name}` span names). These are converted into
    the same event model, so Langfuse, Phoenix, agentgateway, Kong, and FastMCP
-   traces can be analysed without re-instrumenting.
+   traces can be analysed without re-instrumenting. OpenInference spans
+   (`openinference.span.kind` `LLM`/`TOOL`, `llm.model_name`,
+   `llm.token_count.*`, `tool.name`, `input.value`/`output.value` for tool
+   arguments and results, `session.id` for grouping) are read as well.
 3. **Tool catalog (optional, recommended).** This is a JSON inventory of every
    tool the agent can see:
 

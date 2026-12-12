@@ -1,4 +1,9 @@
-"""Metadata-only importer for OTLP/JSON GenAI traces; no network or tool execution."""
+"""Metadata-only importer for OTLP/JSON GenAI and OpenInference traces; no network or tool execution.
+
+Two span conventions are read: OpenTelemetry GenAI (`gen_ai.operation.name`) and
+OpenInference (`openinference.span.kind`, used by Arize Phoenix and its instrumentors).
+Only names, identifiers, timing, status and token counts are kept; message content is not.
+"""
 import re
 
 
@@ -13,6 +18,31 @@ GEN_AI_KINDS = {
     'text_completion': 'llm',
     'embeddings': 'llm',
 }
+# OpenInference span kinds; CHAIN, PROMPT and UNKNOWN are structural and collapse into their parent.
+OPENINFERENCE_KINDS = {
+    'LLM': 'llm',
+    'EMBEDDING': 'llm',
+    'TOOL': 'tool',
+    'RETRIEVER': 'tool',
+    'RERANKER': 'tool',
+    'GUARDRAIL': 'tool',
+    'EVALUATOR': 'tool',
+    'AGENT': 'agent',
+}
+NAME_KEYS = {
+    'gen_ai': {'tool': 'gen_ai.tool.name', 'agent': 'gen_ai.agent.name', 'llm': 'gen_ai.request.model'},
+    'openinference': {'tool': 'tool.name', 'agent': 'agent.name', 'llm': 'llm.model_name'},
+}
+# (usage field, attribute keys in preference order); cached and reasoning counts are subsets.
+USAGE_KEYS = (
+    ('input_tokens', ('gen_ai.usage.input_tokens', 'llm.token_count.prompt')),
+    ('output_tokens', ('gen_ai.usage.output_tokens', 'llm.token_count.completion')),
+    ('total_tokens', ('llm.token_count.total',)),
+    ('cached_tokens', ('gen_ai.usage.cache_read.input_tokens', 'llm.token_count.prompt_details.cache_read')),
+    ('cache_creation_input_tokens', ('gen_ai.usage.cache_creation.input_tokens', 'llm.token_count.prompt_details.cache_write')),
+    ('reasoning_tokens', ('llm.token_count.completion_details.reasoning',)),
+)
+MAX_TOKENS = 10**12
 
 
 def _objects(value):
@@ -50,6 +80,35 @@ def _text(attrs, key):
     return value[:128] if isinstance(value, str) and value.strip() else None
 
 
+def _count(attrs, key):
+    value = attrs.get(key, {})
+    raw = value.get('intValue', value.get('doubleValue'))
+    if isinstance(raw, str) and re.fullmatch(r'[0-9]{1,13}', raw):
+        raw = int(raw)
+    if type(raw) is float and raw.is_integer():
+        raw = int(raw)
+    return raw if type(raw) is int and 0 <= raw < MAX_TOKENS else None
+
+
+def _usage(attrs):
+    usage = {}
+    for field, keys in USAGE_KEYS:
+        count = next((c for c in (_count(attrs, key) for key in keys) if c is not None), None)
+        if count is not None:
+            usage[field] = count
+    return usage
+
+
+def _classify(attrs):
+    """Return (convention, agent-tracer kind or None, label) for a span."""
+    if op := _text(attrs, 'gen_ai.operation.name'):
+        return 'gen_ai', GEN_AI_KINDS.get(op), op
+    if oi := _text(attrs, 'openinference.span.kind'):
+        oi = oi.upper()
+        return 'openinference', OPENINFERENCE_KINDS.get(oi), oi.lower()
+    return None, None, None
+
+
 def parse_otlp(document):
     """Return separate, ordered timeline records per trace, keyed by span identity."""
     if not isinstance(document, dict):
@@ -68,11 +127,12 @@ def parse_otlp(document):
                 if sid in group:
                     raise ValueError('Duplicate span ID')
                 attrs = _attributes(span)
-                op = _text(attrs, 'gen_ai.operation.name')
+                convention, kind, label = _classify(attrs)
                 # Do not use span.name as a fallback: it may contain raw user text.
-                name = _text(attrs, {'tool': 'gen_ai.tool.name', 'agent': 'gen_ai.agent.name',
-                                     'llm': 'gen_ai.request.model'}.get(GEN_AI_KINDS.get(op))) or op
-                group[sid] = (parent, GEN_AI_KINDS.get(op), name, span, attrs)
+                name = (_text(attrs, NAME_KEYS[convention].get(kind)) if kind else None) or label
+                if convention == 'gen_ai' and kind == 'llm' and not _text(attrs, 'gen_ai.request.model'):
+                    name = _text(attrs, 'gen_ai.response.model') or name
+                group[sid] = (parent, kind, name, span, attrs, convention)
 
     results = []
     for group in groups.values():
@@ -86,7 +146,7 @@ def parse_otlp(document):
                 sid = group[sid][0]
             visited.update(chain)
         ordered = []
-        for sid, (parent, kind, name, span, attrs) in group.items():
+        for sid, (parent, kind, name, span, attrs, convention) in group.items():
             if kind is None:
                 continue
             start = _ns(span.get('startTimeUnixNano'))
@@ -97,14 +157,20 @@ def parse_otlp(document):
                 raise ValueError('Span ended before it started')
             while parent in group and group[parent][1] is None:
                 parent = group[parent][0]
-            payload = {'call_id': sid, 'parent_call_id': parent, 'source': 'otlp-genai'}
+            payload = {'call_id': sid, 'parent_call_id': parent,
+                       'source': 'openinference' if convention == 'openinference' else 'otlp-genai'}
             if step_id := _text(attrs, 'agent_tracer.step_id'):
                 payload['step_id'] = step_id
+            if convention == 'openinference' and kind == 'tool' and label != 'tool':
+                payload['span_kind'] = label
             status = span.get('status')
             error = isinstance(status, dict) and status.get('code') in (2, 'STATUS_CODE_ERROR')
             ordered.append((start, 0, f'{kind}.before', name, payload))
             suffix = 'incomplete' if end is None else 'error' if error else 'after'
-            ordered.append((end or start, 1, f'{kind}.{suffix}', name, payload))
+            end_payload = dict(payload)
+            if kind == 'llm' and (usage := _usage(attrs)):
+                end_payload['usage'] = usage
+            ordered.append((end or start, 1, f'{kind}.{suffix}', name, end_payload))
         if ordered:
             ordered.sort(key=lambda item: item[:2])
             events = [dict(seq=i, ts=ts / 1e9, kind=kind, name=name, call_id=payload['call_id'],
@@ -112,5 +178,5 @@ def parse_otlp(document):
                       for i, (ts, _, kind, name, payload) in enumerate(ordered, 1)]
             results.append(events)
     if not results:
-        raise ValueError('No supported GenAI spans')
+        raise ValueError('No supported GenAI or OpenInference spans')
     return results

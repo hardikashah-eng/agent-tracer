@@ -7,6 +7,7 @@ import uuid
 import os
 from threading import RLock
 from .storage import SQLiteStore
+from .redact import configured_mode, redact_events, redact_value
 from dataclasses import dataclass, field
 
 
@@ -33,10 +34,11 @@ TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'interrupted'})
 
 
 class Tracer:
-    def __init__(self, store=None, retention_seconds=None):
+    def __init__(self, store=None, retention_seconds=None, redaction=None):
         if retention_seconds is not None and (not math.isfinite(retention_seconds) or retention_seconds <= 0):
             raise ValueError('Retention must be finite and positive')
         self.retention_seconds = retention_seconds
+        self.redaction = configured_mode() if redaction is None else redaction
         self.store = store
         self.lock = RLock()
         self.sessions: dict[str, Session] = {}
@@ -83,7 +85,7 @@ class Tracer:
                 self.store.save(s)
 
     def create(self, metadata=None):
-        s = Session(id=uuid.uuid4().hex, metadata=copy.deepcopy(metadata or {}))
+        s = Session(id=uuid.uuid4().hex, metadata=redact_value(copy.deepcopy(metadata or {}), self.redaction)[0])
         with self.lock:
             if self.store:
                 self.store.save(s)
@@ -91,7 +93,7 @@ class Tracer:
         return s
 
     def import_timelines(self, timelines):
-        sessions = [Session(id=uuid.uuid4().hex, events=copy.deepcopy(events), seq=len(events),
+        sessions = [Session(id=uuid.uuid4().hex, events=redact_events(copy.deepcopy(events), self.redaction)[0], seq=len(events),
                             status='interrupted' if any(e['kind'].endswith('.incomplete') for e in events) else 'completed',
                             metadata={'source': 'otlp-genai'}, restored=True)
                     for events in timelines]
@@ -103,7 +105,7 @@ class Tracer:
 
     def emit(self, s: Session, kind: str, name: str, payload: dict | None = None):
         with self.lock:
-            payload = copy.deepcopy(payload or {})
+            payload, redacted = redact_value(copy.deepcopy(payload or {}), self.redaction)
             old_pending = copy.deepcopy(s.pending_calls)
             call_id = payload.get('call_id')
             if kind in ('tool.before', 'llm.before'):
@@ -117,6 +119,8 @@ class Tracer:
                     call_id = pending.pop()
             event = {'seq': s.seq + 1, 'ts': time.time(), 'kind': kind, 'name': name,
                      'call_id': call_id, 'parent_call_id': payload.get('parent_call_id'), 'payload': payload}
+            if redacted:
+                event['redacted'] = redacted
             if kind.endswith(('.error', '.failed')):
                 event['error'] = {'type': payload.get('error_type', 'unspecified'), 'message': str(payload.get('error', payload.get('exception', 'Failure reported'))), 'retryable': payload.get('retryable')}
             old_status = s.status

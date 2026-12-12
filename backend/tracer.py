@@ -161,6 +161,22 @@ class Tracer:
             s.resume_event.set()
         else: raise ValueError('Unknown command')
 
+    def import_recorded(self, records):
+        """Store finished sessions read from logs; a record with an existing ID replaces it."""
+        sessions = []
+        for record in records:
+            events = copy.deepcopy(record['events'])
+            stamps = [e['ts'] for e in events if type(e.get('ts')) in (float, int) and math.isfinite(e['ts'])]
+            sessions.append(Session(id=record['id'], events=events, seq=len(events),
+                                    status=record.get('status', 'completed'),
+                                    metadata=copy.deepcopy(record.get('metadata', {})), restored=True,
+                                    recorded_at=max(stamps, default=time.time())))
+        with self.lock:
+            if self.store:
+                self.store.save_many(sessions)
+            self.sessions.update((s.id, s) for s in sessions)
+        return sessions
+
 def configured_retention():
     hours = os.environ.get('AGENT_TRACER_RETENTION_HOURS')
     return None if hours is None else float(hours) * 3600

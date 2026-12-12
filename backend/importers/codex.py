@@ -26,7 +26,8 @@ def normalize_usage(usage):
     num = {k: v if type(v) is int and v >= 0 else 0 for k, v in usage.items()}
     inp, out = num.get('input_tokens', 0), num.get('output_tokens', 0)
     return {'input_tokens': inp, 'output_tokens': out, 'total_tokens': num.get('total_tokens') or inp + out,
-            'cached_tokens': num.get('cached_input_tokens', 0), 'reasoning_tokens': num.get('reasoning_output_tokens', 0)}
+            'cached_tokens': num.get('cached_input_tokens', 0), 'cache_read_input_tokens': num.get('cached_input_tokens', 0),
+            'reasoning_tokens': num.get('reasoning_output_tokens', 0)}
 
 
 def _arguments(raw):

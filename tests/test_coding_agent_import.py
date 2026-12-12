@@ -93,7 +93,7 @@ def test_codex_rollout_becomes_llm_and_tool_calls():
     assert len(llm) == 3, 'duplicate token_count events must not create calls'
     assert llm[0]['name'] == 'gpt-5.1-codex'
     assert llm[0]['payload']['usage'] == {'input_tokens': 1000, 'output_tokens': 50, 'total_tokens': 1050,
-                                          'cached_tokens': 200, 'reasoning_tokens': 20}
+                                          'cached_tokens': 200, 'cache_read_input_tokens': 200, 'reasoning_tokens': 20}
     first = by_call(ev, 'codex-response-1')
     assert first[0]['ts'] == parse_ts('2026-12-02T08:00:01Z') and first[1]['ts'] == parse_ts('2026-12-02T08:00:05.100Z')
     shell = by_call(ev, 'call_a')
@@ -199,6 +199,7 @@ def test_imported_sessions_feed_existing_analysis():
         trace = build_trace(s.id, s.events, status=s.status, metadata=s.metadata)
         assert trace.llm_calls and trace.tool_calls and trace.goal
         assert any(not call.ok for call in trace.tool_calls)
+        assert all(call.cached_tokens for call in trace.llm_calls), 'advisor sees cached input tokens'
         assert diagnose(s.events, s.status)['hypotheses'], 'tool failures surface as root-cause hypotheses'
 
 

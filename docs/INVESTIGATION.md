@@ -195,3 +195,22 @@ Active sessions are not deleted; a restart marks unfinished sessions
 interrupted. Expiry runs at startup, on session reads, and in an idle sweep.
 This is application-level retention, not guaranteed erasure from backups,
 browser caches, exported files, or historical SQLite WAL files.
+
+### Replay plans, timing provenance, and exact baseline pins
+
+- **Preview intervention** validates that the captured replay has a complete
+  set of calls and shows which recorded response each step would repeat or replace.
+  It does not execute the replay evaluator, tools, or a model.
+- **Trace timing** labels source clock domains. An imported span's duration is
+  available from its own exporter; a wait between exporters is not computed
+  from wall-clock timestamps. Legacy events and external ingest without clock
+  evidence keep elapsed time unknown.
+- **Pin baseline** saves the selected trace's exact event prefix and metadata.
+  Comparisons reference the pin ID rather than a display name or mutable active
+  trace. Pins are local, inherit trace expiry, and can contain the same private
+  evidence as the source trace. Keep the debugger on a trusted network.
+
+API: `POST /api/sessions/{sid}/intervention-plan` uses the intervention body;
+`GET /api/sessions/{sid}/trace-timing` returns provenance and elapsed pairs;
+`POST /api/comparison-baselines/{sid}` saves a pin and `GET /api/compare`
+accepts `baseline_pin` instead of `baseline`.

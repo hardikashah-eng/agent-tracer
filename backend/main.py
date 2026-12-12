@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
-from .tracer import tracer
+from .tracer import Session, tracer
 from .diagnosis import diagnose
 import copy
 from .agent import example_agent
@@ -17,7 +17,8 @@ from .efficiency import analyze
 from .causal import provenance, experiment
 from .comparison import compare
 from .otlp import MAX_BODY, parse_otlp
-from .replay import export_fixture, export_safe_fixture, evaluate, intervention
+from .replay import export_fixture, export_safe_fixture, evaluate, intervention, plan_intervention, records
+from .trace_timing import timing_report
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
 from .advisor import analyze_sessions
@@ -125,13 +126,14 @@ def require_ingest_token(token):
 async def ingest_event(sid: str, req: IngestRequest, x_tracer_token: str | None = Header(default=None)):
     require_ingest_token(x_tracer_token)
     s = get_session(sid)
-    if s.restored: raise HTTPException(409, 'Create a new external session after restart')
+    if s.restored or s.metadata.get('analysis') == 'comparison-baseline':
+        raise HTTPException(409, 'Create a new external session; comparison pins are immutable')
     if len(str(req.payload)) > 100000:
         raise HTTPException(413, 'Event payload too large')
     payload = dict(req.payload)
     if req.call_id: payload['call_id'] = req.call_id
     if req.parent_call_id: payload['parent_call_id'] = req.parent_call_id
-    return tracer.emit(s, req.kind, req.name, payload)
+    return tracer.emit(s, req.kind, req.name, payload, external=True)
 
 @app.post('/api/external/otlp')
 async def import_otlp(request: Request, x_tracer_token: str | None = Header(default=None)):
@@ -404,9 +406,40 @@ class TrialRequest(BaseModel):
     candidate_id: str
     pairs: list[Pair] = Field(min_length=2, max_length=1000)
 
+@app.post('/api/comparison-baselines/{sid}')
+async def pin_baseline(sid: str):
+    source = get_session(sid)
+    if source.metadata.get('analysis') == 'comparison-baseline':
+        raise HTTPException(422, 'Choose a source trace, not a baseline pin')
+    with tracer.lock:
+        frozen = {'id': source.id, 'events': copy.deepcopy(source.events),
+                  'metadata': copy.deepcopy(source.metadata), 'seq': source.seq}
+        # Pins contain the same private evidence as the original trace and follow
+        # the same retention policy. Avoid duplicate unbounded session storage.
+        if len(json.dumps(frozen).encode('utf-8')) > 4 * 1024 * 1024:
+            raise HTTPException(413, 'Baseline snapshot exceeds 4 MiB')
+        saved = tracer.save_comparison_pin(frozen)
+    return {'baseline_pin': saved.id, 'source_session_id': sid, 'through_seq': frozen['seq']}
+
+
 @app.get('/api/compare')
-async def compare_runs(baseline: str, candidate: str):
-    return compare(get_session(baseline), get_session(candidate))
+async def compare_runs(candidate: str, baseline: str | None = None, baseline_pin: str | None = None):
+    if bool(baseline) == bool(baseline_pin):
+        raise HTTPException(422, 'Provide exactly one baseline or baseline_pin')
+    if baseline_pin:
+        saved = get_session(baseline_pin)
+        if (saved.metadata.get('analysis') != 'comparison-baseline' or not saved.events
+                or saved.events[0]['kind'] != 'comparison.pinned'):
+            raise HTTPException(422, 'Not a comparison baseline pin')
+        left = Session(**saved.events[0]['payload']['snapshot'])
+    else:
+        left = get_session(baseline)
+    return {**compare(left, get_session(candidate)), 'baseline_pin': baseline_pin}
+
+
+@app.get('/api/sessions/{sid}/trace-timing')
+async def trace_timing(sid: str):
+    return timing_report(get_session(sid).events)
 
 @app.get('/api/infrastructure')
 async def infrastructure():
@@ -445,6 +478,16 @@ async def regression(sid: str, req: ReplayRequest):
 @app.post('/api/sessions/{sid}/replay')
 async def replay(sid: str, req: ReplayRequest):
     return evaluate(fixture_for(sid, req))
+
+@app.post('/api/sessions/{sid}/intervention-plan')
+async def intervention_plan(sid: str, req: InterventionRequest):
+    try:
+        fixture = {'calls': records(get_session(sid).events),
+                   'assertions': [a.model_dump() for a in req.assertions]}
+        return plan_intervention(fixture, req.call_id)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
 
 @app.post('/api/sessions/{sid}/intervention')
 async def intervene(sid: str, req: InterventionRequest):

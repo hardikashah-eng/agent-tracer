@@ -96,6 +96,8 @@ def _usage(attrs):
         count = next((c for c in (_count(attrs, key) for key in keys) if c is not None), None)
         if count is not None:
             usage[field] = count
+    if 'cached_tokens' in usage:  # the flame chart reads cached_tokens, the Harness Advisor cache_read_input_tokens
+        usage['cache_read_input_tokens'] = usage['cached_tokens']
     return usage
 
 

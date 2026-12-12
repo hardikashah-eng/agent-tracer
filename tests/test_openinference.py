@@ -76,7 +76,7 @@ def test_openinference_usage_lands_on_completion_only():
     after = next(e for e in events if e['kind'] == 'llm.after')
     assert 'usage' not in before['payload']
     assert after['payload']['usage'] == {'input_tokens': 1200, 'output_tokens': 80, 'total_tokens': 1280,
-                                         'cached_tokens': 1000, 'reasoning_tokens': 16}
+                                         'cached_tokens': 1000, 'cache_read_input_tokens': 1000, 'reasoning_tokens': 16}
 
 
 def test_openinference_content_and_span_names_are_never_imported():
@@ -91,7 +91,8 @@ def test_gen_ai_usage_is_read_too():
                            attr('gen_ai.usage.cache_read.input_tokens', 4)]}
     (events,) = parse_otlp(batch(item))
     assert events[0]['name'] == 'claude-x', 'response model is used when no request model is set'
-    assert events[1]['payload']['usage'] == {'input_tokens': 10, 'output_tokens': 3, 'cached_tokens': 4}
+    assert events[1]['payload']['usage'] == {'input_tokens': 10, 'output_tokens': 3, 'cached_tokens': 4,
+                                             'cache_read_input_tokens': 4}
     assert events[1]['payload']['source'] == 'otlp-genai'
 
 
@@ -152,3 +153,10 @@ def test_advisor_session_id_groups_openinference_traces():
     b = dict(span(2, 'LLM', 3, 4, **{'llm.model_name': 'm', 'session.id': 'chat-42'}), traceId='c' * 32)
     sessions = spans_to_sessions(batch(a, b))
     assert [s['id'] for s in sessions] == ['chat-42'] and len(sessions[0]['events']) == 4
+
+
+def test_imported_usage_reaches_the_advisor():
+    from backend.tracer import Tracer
+    (session,) = Tracer().import_timelines(parse_otlp(langgraph_like()))
+    (llm,) = build_trace(session.id, session.events).llm_calls
+    assert (llm.input_tokens, llm.output_tokens, llm.cached_tokens) == (1200, 80, 1000)

@@ -223,6 +223,12 @@ Run `python -m examples.goal_provenance_demo`, then open its recorded session to
 see synthetic green/red examples. Implement actual checks in your harness before
 using alignment signals operationally. Browser interaction testing remains pending.
 
+## Label what you find
+
+Click a call in the flame chart and open **Labels** to mark it correct or wrong, or add any
+name and value (`quality: 0.4`, `root_cause: bad-tool-args`). Labels are stored beside the
+trace; `python -m backend.labels export` writes them as JSON Lines. See [docs/LABELS.md](docs/LABELS.md).
+
 ## v1.0 — Harness Advisor (cross-session recommendations)
 
 The advisor reads **many** captured sessions and reports where time and input

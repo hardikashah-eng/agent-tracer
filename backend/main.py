@@ -17,6 +17,7 @@ from .efficiency import analyze
 from .causal import provenance, experiment
 from .comparison import compare
 from .otlp import MAX_BODY, parse_otlp
+from .otlp_export import session_to_otlp
 from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
@@ -150,6 +151,15 @@ async def import_otlp(request: Request, x_tracer_token: str | None = Header(defa
         raise HTTPException(422, 'Invalid or unsupported GenAI OTLP/JSON batch') from exc
     sessions = tracer.import_timelines(timelines)
     return {'sessions': [{'id': s.id, 'status': s.status, 'events': s.seq} for s in sessions]}
+
+@app.get('/api/sessions/{sid}/otlp')
+def export_otlp(sid: str, include_content: bool = False, max_content_chars: int = Query(default=4000, ge=0, le=100000)):
+    s = get_session(sid)
+    body = {'id': s.id, 'status': s.status, 'events': copy.deepcopy(s.events), 'metadata': s.metadata,
+            'recorded_at': s.recorded_at}
+    return JSONResponse(session_to_otlp(body, include_content=include_content, max_content_chars=max_content_chars),
+                        headers={'Content-Disposition': f'attachment; filename="agent-tracer-{s.id}.otlp.json"',
+                                 'Cache-Control': 'no-store'})
 
 
 @app.get('/api/sessions')

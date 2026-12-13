@@ -55,6 +55,13 @@ tracer.emit(s, 'tool.after', tool_name, {'result': result})
 
 This sample assumes the harness runs in the **same Python process and event loop** as the API. For a separate process, use the token-protected external telemetry API described below; external pause/step control is not implemented. See `backend/agent.py` for a runnable example and [the integration guide](docs/GETTING_STARTED.md#6-connect-a-separate-python-agent) for setup.
 
+## Export to any OpenTelemetry backend
+
+`python -m backend.otlp_export --db data/agent-tracer.sqlite3 --session <id> -o run.otlp.json`
+(or `GET /api/sessions/{id}/otlp`) writes the run as OTLP/JSON GenAI spans for Jaeger, Tempo,
+Phoenix, Langfuse or a collector; `--endpoint http://localhost:4318/v1/traces` sends it.
+Prompts and tool output stay out unless you pass `--include-content`. See [docs/OTLP_EXPORT.md](docs/OTLP_EXPORT.md).
+
 ## Debug semantics
 
 - `pause`: installs a temporary breakpoint; stops at the **next** cooperative checkpoint, not mid-inference.

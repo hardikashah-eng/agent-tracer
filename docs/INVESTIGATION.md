@@ -186,6 +186,18 @@ incomplete rather than success. An imported session cannot resume: arguments,
 responses, prompts and arbitrary span attributes are not captured, so it cannot
 run recorded tool replay. The import cap is 2 MiB or 4,096 spans.
 
+OpenInference spans (Arize Phoenix and the `openinference-instrumentation-*`
+packages for OpenAI, Anthropic, LangChain/LangGraph, LlamaIndex, CrewAI, DSPy and
+others) are accepted in the same batch. `openinference.span.kind` `LLM` and
+`EMBEDDING` become model calls named by `llm.model_name`; `TOOL`, `RETRIEVER`,
+`RERANKER`, `GUARDRAIL` and `EVALUATOR` become tool calls (named by `tool.name`
+or the kind); `AGENT` becomes an agent span named by `agent.name`. `CHAIN` and
+`PROMPT` spans are structural and collapse into their parent. Token counts
+(`llm.token_count.*` and `gen_ai.usage.*`) are kept on the model call's end event
+so the flame chart's token view works; `input.value`, `output.value` and message
+attributes are not imported. See
+[the design note](design/2026-12-12-openinference-import.md).
+
 ### Automatic terminal-session expiry
 
 Set `AGENT_TRACER_RETENTION_HOURS` to a positive number to expire completed,

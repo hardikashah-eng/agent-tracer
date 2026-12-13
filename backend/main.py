@@ -14,6 +14,7 @@ from .diagnosis import diagnose
 import copy
 from .agent import example_agent
 from .efficiency import analyze
+from .usage import configured_prices, session_usage, sessions_usage
 from .causal import provenance, experiment
 from .comparison import compare
 from .otlp import MAX_BODY, parse_otlp
@@ -164,6 +165,23 @@ async def diagnosis(sid: str):
 @app.get('/api/sessions/{sid}/efficiency')
 def efficiency(sid: str):
     return analyze(get_session(sid).events)
+
+def _prices():
+    try:
+        return configured_prices()
+    except ValueError as exc:
+        raise HTTPException(500, f'Could not read AGENT_TRACER_PRICES: {exc}') from exc
+
+@app.get('/api/sessions/{sid}/usage')
+def session_usage_report(sid: str):
+    s = get_session(sid)
+    return session_usage(copy.deepcopy(s.events), _prices(), s.id)
+
+@app.get('/api/usage')
+def usage_report(session_id: list[str] | None = Query(default=None)):
+    chosen = [get_session(sid) for sid in session_id] if session_id else [
+        s for s in tracer.all() if not (s.metadata or {}).get('analysis')]
+    return sessions_usage([{'id': s.id, 'events': copy.deepcopy(s.events)} for s in chosen], _prices())
 
 
 def _advisor_body(s):

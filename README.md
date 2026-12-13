@@ -81,6 +81,12 @@ The React UI now includes a **Context Efficiency Analyzer** beneath the Context 
 These are **heuristics**, not provider-billed token counts or proof of wasted context. The unused-result check depends on correct `source` provenance, and removed messages may represent intentional compaction. The example agent remains simulated. The API has no authentication and should be used only in a trusted local development environment; context snapshots may contain sensitive prompts and tool output.
 
 
+## Token and cost totals
+
+`python -m backend.usage --db data/agent-tracer.sqlite3` (or `GET /api/sessions/{id}/usage`)
+adds up provider-reported tokens per model and per tool, with reported `cost_usd` or a cost
+inferred from your own price table (`AGENT_TRACER_PRICES`). See [docs/USAGE_COST.md](docs/USAGE_COST.md).
+
 ## Context Influence Lab (v0.4)
 
 This release adds `GET /api/sessions/{id}/provenance`, which builds an **observed-in-prompt** bipartite graph from captured snapshots, and `POST /api/sessions/{id}/experiments` with `{ "snapshot_seq": 5, "remove_ids": ["tool-0"], "trials": 30, "seed": 7 }`. The React panel lists provenance and runs paired sample ablations. Experiment events are streamed over the existing WebSocket.

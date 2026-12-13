@@ -12,3 +12,6 @@ data/
 examples/advisor/sessions/
 examples/safety/sessions/
 examples/perf/sessions/
+backend/ui/
+build/
+*.egg-info/

@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
+from .ui_assets import find_ui_dir
 from .diagnosis import diagnose
 import copy
 from .agent import example_agent
@@ -458,13 +459,12 @@ async def intervene(sid: str, req: InterventionRequest):
     tracer.emit(analysis, 'analysis.completed', 'recorded-intervention', {'report': report})
     return {**report, 'analysis_session_id': analysis.id}
 
-DIST = Path(__file__).resolve().parent.parent / 'frontend' / 'dist'
+DIST = find_ui_dir()
 @app.get('/')
 def index():
-    path = DIST / 'index.html'
-    if path.exists(): return FileResponse(path)
-    return {'message': 'Frontend not built; run npm run dev in frontend'}
+    if DIST is not None: return FileResponse(DIST / 'index.html')
+    return {'message': 'UI not built: run `python tools/bundle_ui.py` (or `npm run dev` in frontend); API docs at /docs'}
 
 # Register after API routes so the compiled multi-page UI serves its assets.
-if DIST.is_dir():
+if DIST is not None:
     app.mount("/", StaticFiles(directory=DIST, html=True), name="frontend")

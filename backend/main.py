@@ -31,8 +31,10 @@ from .safety import check_session, load_baseline, load_manifest, preflight
 from .perf import check_session as check_perf, load_perf_manifest, load_profile
 from .perf.plan import score_diff
 from .perf.suggest import suggest_for_diff
+from .labels import SQLiteLabels, export_rows, make_label, summarize as summarize_labels
+from typing import Any
 from fastapi import Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 import json
 
 
@@ -386,6 +388,51 @@ async def command(sid: str, cmd: Command):
     else: raise HTTPException(400, 'Unknown action')
     tracer.persist(s)
     return snapshot(s)
+
+label_store = SQLiteLabels(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3'))
+
+class LabelRequest(BaseModel):
+    name: str
+    value: Any
+    seq: int | None = None
+    call_id: str | None = None
+    comment: str | None = None
+    author: str | None = None
+
+@app.post('/api/sessions/{sid}/labels', status_code=201)
+def add_label(sid: str, req: LabelRequest):
+    s = get_session(sid)
+    try:
+        label = make_label(s.id, s.events, req.model_dump())
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return label_store.add(label)
+
+@app.get('/api/sessions/{sid}/labels')
+def session_labels(sid: str, call_id: str | None = None):
+    labels = label_store.list(get_session(sid).id)
+    return [lab for lab in labels if call_id is None or lab['target']['call_id'] == call_id]
+
+@app.delete('/api/sessions/{sid}/labels/{label_id}')
+def delete_label(sid: str, label_id: str):
+    if not label_store.delete(get_session(sid).id, label_id):
+        raise HTTPException(404, 'Label not found')
+    return {'deleted': label_id}
+
+@app.get('/api/labels')
+def all_labels(name: str | None = None, format: str = Query(default='json', pattern='^(json|jsonl|summary)$')):
+    sessions = {s.id: s for s in tracer.all()}
+    label_store.delete_orphans(sessions)
+    labels = label_store.list(name=name)
+    if format == 'summary':
+        return summarize_labels(labels)
+    rows = export_rows(labels, {sid: {'status': s.status, 'events': s.events} for sid, s in sessions.items()})
+    if format == 'jsonl':
+        return Response(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows), media_type='application/x-ndjson',
+                        headers={'Content-Disposition': 'attachment; filename="labels.jsonl"'})
+    return rows
 
 @app.websocket('/ws/sessions/{sid}')
 async def ws(websocket: WebSocket, sid: str):

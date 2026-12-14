@@ -1,0 +1,102 @@
+"""Shared helpers for turning local coding-agent logs into agent-tracer events."""
+import json
+import math
+import uuid
+from datetime import datetime
+
+PREVIEW_CHARS = 2000
+ARGUMENT_CHARS = 4000
+MAX_LINE_BYTES = 8 * 1024 * 1024
+MAX_LINES = 200_000
+
+
+def parse_ts(value):
+    """ISO 8601 (with or without Z) to epoch seconds; None when missing or invalid."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        ts = datetime.fromisoformat(value[:-1] + '+00:00' if value.endswith('Z') else value).timestamp()
+    except ValueError:
+        return None
+    return ts if math.isfinite(ts) else None
+
+
+def preview(value, limit=PREVIEW_CHARS):
+    """A bounded text preview of any JSON value."""
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+    return text if len(text) <= limit else text[:limit] + f'... [{len(text) - limit} more chars]'
+
+
+def bounded(value, limit=ARGUMENT_CHARS):
+    """Keep small JSON values intact; replace large ones with a preview string."""
+    try:
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        return preview(str(value), limit)
+    return value if len(text) <= limit else preview(text, limit)
+
+
+def text_length(value):
+    if value is None:
+        return 0
+    return len(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
+
+
+def read_jsonl(path):
+    """Yield (line_number, object) for each JSON object line; count what was skipped."""
+    skipped = 0
+    with open(path, 'rb') as handle:
+        for number, raw in enumerate(handle, 1):
+            if number > MAX_LINES:
+                skipped += 1
+                break
+            if len(raw) > MAX_LINE_BYTES or not raw.strip():
+                skipped += bool(raw.strip())
+                continue
+            try:
+                obj = json.loads(raw)
+            except ValueError:
+                skipped += 1
+                continue
+            if isinstance(obj, dict):
+                yield number, obj
+            else:
+                skipped += 1
+    if skipped:
+        yield None, {'_skipped': skipped}
+
+
+def stable_session_id(source, native_id):
+    return uuid.uuid5(uuid.NAMESPACE_URL, f'agent-tracer:{source}:{native_id}').hex
+
+
+class Timeline:
+    """Collect events with timestamps, then number them in time order (file order breaks ties)."""
+
+    def __init__(self):
+        self.items = []
+
+    def add(self, ts, kind, name, payload=None, *, call_id=None, parent_call_id=None, error=None):
+        event = {'ts': ts, 'kind': kind, 'name': name, 'call_id': call_id,
+                 'parent_call_id': parent_call_id, 'payload': payload or {}}
+        if error is not None:
+            event['error'] = error
+        self.items.append(event)
+        return event
+
+    def events(self):
+        known = [e['ts'] for e in self.items if e['ts'] is not None]
+        fallback = min(known) if known else 0.0
+        last = fallback
+        for e in self.items:  # missing timestamps inherit the previous one
+            if e['ts'] is None:
+                e['ts'] = last
+            last = e['ts']
+        ordered = sorted(enumerate(self.items), key=lambda pair: (pair[1]['ts'], pair[0]))
+        return [{'seq': seq, **event} for seq, (_, event) in enumerate(ordered, 1)]
+
+
+def tool_error(message):
+    return {'type': 'tool_error', 'message': preview(message, 500) or 'Tool reported a failure', 'retryable': None}

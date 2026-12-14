@@ -23,6 +23,7 @@ from .otlp_export import session_to_otlp
 from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
+from .overview import overview as session_overview
 from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
@@ -169,6 +170,13 @@ def export_otlp(sid: str, include_content: bool = False, max_content_chars: int 
 @app.get('/api/sessions')
 def list_sessions():
     return [{'id': s.id, 'status': s.status, 'events': len(s.events), 'metadata': s.metadata, 'restored': s.restored} for s in tracer.all()]
+
+@app.get('/api/overview')
+def sessions_overview(status: list[str] | None = Query(default=None), q: str | None = None,
+                      errors: bool | None = None, since: float | None = None,
+                      limit: int = Query(default=50, ge=1, le=1000)):
+    bodies = [{'id': s.id, 'status': s.status, 'events': s.events, 'metadata': s.metadata} for s in tracer.all()]
+    return session_overview(bodies, status=status, query=q, errors=errors, since=since, limit=limit)
 
 @app.get('/api/sessions/{sid}/diagnosis')
 async def diagnosis(sid: str):

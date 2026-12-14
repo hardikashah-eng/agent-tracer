@@ -1,0 +1,30 @@
+# Session overview: what did my last runs do?
+
+```bash
+python -m backend.overview --db data/agent-tracer.sqlite3            # latest 20 runs
+python -m backend.overview --status failed --since-hours 24          # failures today
+python -m backend.overview -q login --errors -n 50                   # text + had errors
+python -m backend.overview --format json | jq '.sessions[0].headline'
+```
+
+```
+SESSION    STATUS          AGE     TIME  LLM TOOL ERR    TOKENS  SUMMARY
+7f3c2a91e… failed           4m   1m 15s    1    3   2       120  search: upstream timeout | Fix the login tests
+a91be0c3d… completed       38m    12.3s    4    6   0     8,412  Refactor parser
+2 of 2 sessions shown (completed 1, failed 1).
+```
+
+API: `GET /api/overview?status=failed&status=interrupted&q=login&errors=true&since=<epoch s>&limit=50`.
+
+Each row has the session's status, goal (from `agent.start` `goal` or `task`),
+start and end time, duration, model and tool call counts, the models and the
+five most used tools, error count with the first error's event and message,
+calls that never finished, the last event, provider-reported input and output
+tokens and reported `cost_usd`, and a one-line `headline` such as:
+
+> Failed after 1m 15s: 1 model and 3 tool calls; 2 errors, first in search: upstream timeout; 1 call never finished.
+
+`q` matches the session ID, goal, metadata, model and tool names and the first
+error message, case-insensitively. Analysis sessions (paired trials,
+interventions) are hidden. Tokens and cost are blank, not zero, when no event
+reported them.

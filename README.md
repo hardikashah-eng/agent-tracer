@@ -52,6 +52,13 @@ Open **http://localhost:5173**. Click **New run** with *Pause at agent start* ch
 
 To serve the compiled UI directly from FastAPI: `cd frontend && npm run build` (or `python tools/bundle_ui.py`), then visit http://localhost:8000.
 
+## What did my last runs do?
+
+`python -m backend.overview` lists recent runs newest first with status, duration, model and
+tool calls, errors and a one-line headline (`Failed after 1m 15s: …; first in search: upstream
+timeout`). Filter with `--status`, `-q`, `--errors`, `--since-hours`; API `GET /api/overview`.
+See [docs/SESSION_OVERVIEW.md](docs/SESSION_OVERVIEW.md).
+
 ## Integrate with your own harness
 
 ```python

@@ -78,6 +78,12 @@ This sample assumes the harness runs in the **same Python process and event loop
 - Breakpoints match `kind` and `name` using shell globs; optional `contains` matches a substring in checkpoint payload.
 - WebSocket sends an initial snapshot and subsequent events; clients de-duplicate by sequence number.
 
+## Let your coding agent read its traces (MCP)
+
+`claude mcp add agent-tracer -- python3 -m backend.trace_mcp --db data/agent-tracer.sqlite3`
+gives a coding agent read-only tools to list runs, read errors and steps, search payloads,
+diagnose a run and compare it with a passing one. See [docs/TRACE_MCP.md](docs/TRACE_MCP.md).
+
 ## Limits and security
 
 Development prototype, not production-hardened: SQLite-backed captured session storage, no authentication, pattern-based secret redaction only ([docs/REDACTION.md](docs/REDACTION.md)), no trace retention policy, no distributed workers, and no deterministic model replay. The example agent deliberately simulates LLM/tool calls and reports synthetic token counts. Never expose the server publicly or send secrets in trace payloads. The `step` control is checkpoint-level stepping, not Python source-line stepping or stepping inside model inference. Captured sessions survive restart; unfinished runs become interrupted and cannot resume.

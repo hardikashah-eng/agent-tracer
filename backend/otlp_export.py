@@ -5,7 +5,7 @@ model call and an ``execute_tool {tool}`` span per tool call, nested by ``parent
 Token usage, models, tool names, call IDs, step IDs and errors become attributes; other events
 (context snapshots, debug pauses...) become span events carrying only their kind, name and seq.
 
-Prompt and tool content is **not** exported unless ``include_content`` is set, because
+Prompt, tool content and free-text call errors are **not** exported unless ``include_content`` is set, because
 other tools and colleagues will read the file. With it, the opt-in GenAI attributes
 (``gen_ai.input.messages``, ``gen_ai.output.messages``, ``gen_ai.tool.call.arguments``,
 ``gen_ai.tool.call.result``) are filled with JSON cut to ``max_content_chars``.
@@ -197,7 +197,9 @@ def session_to_otlp(session: dict, *, include_content=False, max_content_chars=4
         span_status = {'code': STATUS_UNSET}
         incomplete = end is None or str(end.get('kind', '')).endswith('.incomplete')
         if end is not None and _failed(end, ep):
-            span_status = {'code': STATUS_ERROR, 'message': _error_message(end, ep)}
+            span_status = {'code': STATUS_ERROR}
+            if include_content:
+                span_status['message'] = _content(_error_message(end, ep), max_content_chars)
             attrs['error.type'] = str(ep.get('error_type') or (end.get('error') or {}).get('type') or 'error')[:128]
         if incomplete:
             attrs['agent_tracer.incomplete'] = True

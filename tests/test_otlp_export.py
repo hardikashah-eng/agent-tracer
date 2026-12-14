@@ -70,7 +70,8 @@ def test_spans_follow_genai_conventions():
                  'gen_ai.usage.output_tokens': 30, 'gen_ai.usage.cache_read.input_tokens': 100,
                  'agent_tracer.cost_usd': 0.002, 'agent_tracer.step_id': 'plan'}
     assert search['parentSpanId'] == chat['spanId']  # nested through parent_call_id
-    assert search['status'] == {'code': 2, 'message': 'upstream timeout'}
+    assert search['status'] == {'code': 2}
+    assert 'upstream timeout' not in json.dumps(doc)
     assert attrs(search)['error.type'] == 'timeout' and attrs(search)['gen_ai.tool.name'] == 'search'
     assert 'endTimeUnixNano' not in tests and attrs(tests)['agent_tracer.incomplete'] is True
     assert int(chat['endTimeUnixNano']) - int(chat['startTimeUnixNano']) == 2_000_000_000
@@ -89,6 +90,7 @@ def test_content_is_excluded_unless_asked():
     full = spans_of(otlp_export.session_to_otlp(session(), include_content=True))
     assert SECRET in attrs(full[1])['gen_ai.input.messages'] and attrs(full[1])['gen_ai.output.messages'] == 'use search'
     assert attrs(full[0])['agent_tracer.goal'] == '{"id": "g1", "text": "Fix login"}'
+    assert full[2]['status'] == {'code': 2, 'message': 'upstream timeout'}
     assert attrs(search)['gen_ai.tool.call.arguments'].startswith('{"q": "sk-do-not-ex')
     assert attrs(search)['gen_ai.tool.call.arguments'].endswith('more chars]')
     assert 'gen_ai.tool.call.result' not in attrs(search)
@@ -120,12 +122,15 @@ def test_unmatched_and_empty_sessions_still_export():
 def test_api_download():
     s = tracer.create({'purpose': 'otlp-export'})
     tracer.emit(s, 'llm.before', 'model-a', {'messages': [SECRET]})
-    tracer.emit(s, 'llm.after', 'model-a', {'usage': {'input_tokens': 5, 'output_tokens': 1}})
+    tracer.emit(s, 'llm.error', 'model-a', {'error': 'private synthetic failure', 'error_type': 'timeout'})
     with TestClient(app) as client:
         r = client.get(f'/api/sessions/{s.id}/otlp')
         assert r.status_code == 200 and 'attachment' in r.headers['content-disposition']
-        assert SECRET not in r.text and len(spans_of(r.json())) == 2
-        assert SECRET in client.get(f'/api/sessions/{s.id}/otlp', params={'include_content': 'true'}).text
+        assert SECRET not in r.text and 'private synthetic failure' not in r.text
+        assert spans_of(r.json())[1]['status'] == {'code': 2}
+        assert attrs(spans_of(r.json())[1])['error.type'] == 'timeout'
+        full = client.get(f'/api/sessions/{s.id}/otlp', params={'include_content': 'true'}).text
+        assert SECRET in full and 'private synthetic failure' in full
         assert client.get('/api/sessions/nope/otlp').status_code == 404
 
 

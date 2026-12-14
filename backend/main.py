@@ -33,7 +33,8 @@ from .perf import check_session as check_perf, load_perf_manifest, load_profile
 from .perf.plan import score_diff
 from .perf.suggest import suggest_for_diff
 from .labels import SQLiteLabels, export_rows, make_label, summarize as summarize_labels
-from typing import Any
+from .outcomes import OUTCOME_LABEL, review_history, summarize_outcomes
+from typing import Any, Literal
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 import json
@@ -410,6 +411,8 @@ class LabelRequest(BaseModel):
 @app.post('/api/sessions/{sid}/labels', status_code=201)
 def add_label(sid: str, req: LabelRequest):
     s = get_session(sid)
+    if req.name == OUTCOME_LABEL:
+        raise HTTPException(422, 'Use the outcomes endpoint for versioned outcome reviews')
     try:
         label = make_label(s.id, s.events, req.model_dump())
     except LookupError as exc:
@@ -418,6 +421,31 @@ def add_label(sid: str, req: LabelRequest):
         raise HTTPException(422, str(exc)) from exc
     return label_store.add(label)
 
+class OutcomeRequest(BaseModel):
+    verdict: Literal['accepted', 'failed']
+    rubric_version: str = Field(min_length=1, max_length=100, pattern=r'^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$')
+
+
+@app.post('/api/sessions/{sid}/outcomes', status_code=201)
+def record_outcome(sid: str, req: OutcomeRequest):
+    s = get_session(sid)
+    label = make_label(s.id, s.events, {'name': OUTCOME_LABEL, 'value': req.verdict})
+    return label_store.add({**label, 'rubric_version': req.rubric_version})
+
+
+@app.get('/api/sessions/{sid}/outcomes')
+def session_outcomes(sid: str):
+    history = review_history(label_store.list(get_session(sid).id, name=OUTCOME_LABEL))
+    return {'current': history[-1] if history else None, 'history': history}
+
+
+@app.get('/api/outcomes/cost')
+def outcome_cost(session_id: list[str] | None = Query(default=None)):
+    chosen = {s.id: s for s in _chosen_sessions(session_id)}
+    bodies = [{'id': s.id, 'events': copy.deepcopy(s.events)} for s in chosen.values()]
+    return summarize_outcomes(bodies, label_store.list(name=OUTCOME_LABEL), _prices())
+
+
 @app.get('/api/sessions/{sid}/labels')
 def session_labels(sid: str, call_id: str | None = None):
     labels = label_store.list(get_session(sid).id)
@@ -425,7 +453,10 @@ def session_labels(sid: str, call_id: str | None = None):
 
 @app.delete('/api/sessions/{sid}/labels/{label_id}')
 def delete_label(sid: str, label_id: str):
-    if not label_store.delete(get_session(sid).id, label_id):
+    s = get_session(sid)
+    if any(label['id'] == label_id for label in review_history(label_store.list(s.id, name=OUTCOME_LABEL))):
+        raise HTTPException(409, 'Record a new outcome to correct the verdict; delete the trace to remove its history')
+    if not label_store.delete(s.id, label_id):
         raise HTTPException(404, 'Label not found')
     return {'deleted': label_id}
 

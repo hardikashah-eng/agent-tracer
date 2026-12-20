@@ -1,0 +1,106 @@
+# Proposed by `forge propose-profile`. Nothing uses this file until a person reviews
+# it: check every rule (start with confidence: low), adjust scores, then save it as
+# .forge/risk-profile.yaml on the default branch. See docs/risk-profile.md.
+version: 1
+default: 0.2
+proposed_from: a1eda0e6402a
+window_days: 365
+rules:
+- path: '*'
+  score: 0.1
+  reason: 1 files; 0 bug-fix and 1 total commits in the window, 1 in the last 90 days; most-referenced
+    file used by 0 others; 1 of 1 files not named by any test
+  confidence: low
+  status: proposed
+- path: .github/scripts/**
+  score: 0.1
+  reason: 1 files; 0 bug-fix and 2 total commits in the window, 2 in the last 90 days; most-referenced
+    file used by 0 others; 1 of 1 files not named by any test
+  confidence: low
+  status: proposed
+- path: backend/**
+  score: 0.2
+  reason: 24 files; 9 bug-fix and 52 total commits in the window, 52 in the last 90 days; most-referenced
+    file used by 67 others; 1 of 24 files not named by any test
+  confidence: high
+  status: proposed
+- path: backend/advisor/**
+  score: 0.2
+  reason: 12 files; 0 bug-fix and 20 total commits in the window, 20 in the last 90 days; most-referenced
+    file used by 45 others; 2 of 12 files not named by any test
+  confidence: high
+  status: proposed
+- path: backend/hil/**
+  score: 0.1
+  reason: 9 files; 0 bug-fix and 12 total commits in the window, 12 in the last 90 days; most-referenced
+    file used by 23 others; 2 of 9 files not named by any test
+  confidence: medium
+  status: proposed
+- path: backend/importers/**
+  score: 0.1
+  reason: 5 files; 0 bug-fix and 6 total commits in the window, 6 in the last 90 days; most-referenced
+    file used by 23 others
+  confidence: medium
+  status: proposed
+- path: backend/instrument/**
+  score: 0.2
+  reason: 3 files; 0 bug-fix and 3 total commits in the window, 3 in the last 90 days; most-referenced
+    file used by 23 others
+  confidence: low
+  status: proposed
+- path: backend/perf/**
+  score: 0.2
+  reason: 8 files; 0 bug-fix and 9 total commits in the window, 9 in the last 90 days; most-referenced
+    file used by 28 others
+  confidence: medium
+  status: proposed
+- path: backend/safety/**
+  score: 0.3
+  reason: 9 files; 1 bug-fix and 16 total commits in the window, 16 in the last 90 days; most-referenced
+    file used by 31 others; sensitive name
+  confidence: medium
+  status: proposed
+- path: frontend/**
+  score: 0.1
+  reason: 1 files; 0 bug-fix and 1 total commits in the window, 1 in the last 90 days; most-referenced
+    file used by 0 others; 1 of 1 files not named by any test
+  confidence: low
+  status: proposed
+- path: frontend/src/**
+  score: 0.1
+  reason: 5 files; 0 bug-fix and 7 total commits in the window, 7 in the last 90 days; most-referenced
+    file used by 5 others
+  confidence: medium
+  status: proposed
+- path: tools/**
+  score: 0.1
+  reason: 1 files; 0 bug-fix and 1 total commits in the window, 1 in the last 90 days; most-referenced
+    file used by 4 others
+  confidence: low
+  status: proposed
+- path: backend/main.py
+  score: 0.4
+  reason: 2 bug-fix and 17 total commits in the window, 17 in the last 90 days; used by 0 other files
+  confidence: medium
+  status: proposed
+- path: backend/safety/report.py
+  score: 0.5
+  reason: 0 bug-fix and 2 total commits in the window, 2 in the last 90 days; used by 31 other files;
+    sensitive name
+  confidence: low
+  status: proposed
+- path: backend/tracer.py
+  score: 0.4
+  reason: 1 bug-fix and 6 total commits in the window, 6 in the last 90 days; used by 52 other files
+  confidence: medium
+  status: proposed
+- path: backend/hil/__main__.py
+  score: 0.3
+  reason: 0 bug-fix and 2 total commits in the window, 2 in the last 90 days; used by 23 other files
+  confidence: low
+  status: proposed
+- path: backend/importers/__main__.py
+  score: 0.3
+  reason: 0 bug-fix and 1 total commits in the window, 1 in the last 90 days; used by 23 other files
+  confidence: low
+  status: proposed

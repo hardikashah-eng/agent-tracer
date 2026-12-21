@@ -1,0 +1,11 @@
+{"type": "init", "timestamp": "2026-12-04T09:00:00.000Z", "session_id": "gemini-stream-1", "model": "gemini-2.5-flash", "_fixture": "SYNTHETIC test fixture hand-written for agent-tracer; no real user data"}
+{"type": "message", "timestamp": "2026-12-04T09:00:00.000Z", "role": "user", "content": "List the TODOs in src"}
+{"type": "message", "timestamp": "2026-12-04T09:00:02.000Z", "role": "assistant", "content": "Looking ", "delta": true}
+{"type": "message", "timestamp": "2026-12-04T09:00:02.000Z", "role": "assistant", "content": "now.", "delta": true}
+{"type": "tool_use", "timestamp": "2026-12-04T09:00:03.000Z", "tool_name": "search_file_content", "tool_id": "grep-1", "parameters": {"pattern": "TODO"}}
+{"type": "tool_result", "timestamp": "2026-12-04T09:00:04.000Z", "tool_id": "grep-1", "status": "success", "output": "src/a.py:1: TODO"}
+{"type": "tool_use", "timestamp": "2026-12-04T09:00:06.000Z", "tool_name": "read_file", "tool_id": "read-1", "parameters": {"absolute_path": "/nope"}}
+{"type": "tool_result", "timestamp": "2026-12-04T09:00:07.000Z", "tool_id": "read-1", "status": "error", "error": {"type": "FILE_NOT_FOUND", "message": "File not found: /nope"}}
+{"type": "error", "timestamp": "2026-12-04T09:00:07.000Z", "severity": "warning", "message": "Loop detection is on"}
+{"type": "message", "timestamp": "2026-12-04T09:00:09.000Z", "role": "assistant", "content": "One TODO in src/a.py.", "delta": true}
+{"type": "result", "timestamp": "2026-12-04T09:00:09.000Z", "status": "success", "stats": {"total_tokens": 900, "input_tokens": 800, "output_tokens": 100, "cached": 300, "input": 500, "duration_ms": 9000, "tool_calls": 2, "models": {}}}

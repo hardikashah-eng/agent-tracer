@@ -24,6 +24,7 @@ from .pack import (
     validate_pack,
     with_digest,
 )
+from .requirements import add_link_parser, run_link
 
 
 def _validate(args) -> int:
@@ -88,6 +89,7 @@ def _digest(args) -> int:
 def build_parser(prog: str = 'python -m backend.evidence') -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=prog, description='Validate and digest Agent Tracer evidence packs.')
     sub = parser.add_subparsers(dest='action', required=True)
+    add_link_parser(sub)  # `link` (TRC-26) lives in requirements.py
     v = sub.add_parser('validate', help='check packs against schema v0 and its consistency rules')
     v.add_argument('packs', nargs='+', metavar='PACK', help='evidence pack JSON file(s)')
     v.add_argument('--format', choices=('text', 'json'), default='text')
@@ -101,7 +103,7 @@ def build_parser(prog: str = 'python -m backend.evidence') -> argparse.ArgumentP
 
 def main(argv=None, prog: str = 'python -m backend.evidence') -> int:
     args = build_parser(prog).parse_args(argv)
-    return {'validate': _validate, 'schema': _schema, 'digest': _digest}[args.action](args)
+    return {'validate': _validate, 'schema': _schema, 'digest': _digest, 'link': run_link}[args.action](args)
 
 
 if __name__ == '__main__':

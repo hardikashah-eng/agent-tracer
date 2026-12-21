@@ -1,7 +1,45 @@
 """Read-only, deterministic diagnostic hypotheses over a captured trace prefix."""
+import hashlib
 import json
 import re
 from collections import defaultdict
+
+
+def _content_key(message):
+    """SHA-256 of a message's text: the hash context.py captured, else one computed the same way."""
+    if message.get('content_hash'):
+        return message['content_hash']
+    content = message.get('content')
+    if not isinstance(content, str):
+        content = json.dumps(content, sort_keys=True, ensure_ascii=False, default=str)
+    return hashlib.sha256(content.encode('utf-8')).hexdigest()
+
+
+def _positional_id(message, index):
+    """True when the id is context.py's positional default (``{role}-{index}``), which shifts as messages move."""
+    return message.get('id') == f"{message.get('role', 'unknown')}-{index}"
+
+
+def _removed_instructions(before, after):
+    """System/developer messages of ``before`` whose instruction is absent from ``after``.
+
+    An instruction is still present when any later message carries the same text,
+    or when it has an explicit (non-positional) id that the later prompt still uses.
+    Positional default ids are matched by content only, because the same id can
+    point at a different message once earlier messages are inserted or dropped.
+    """
+    after_keys = {_content_key(m) for m in after}
+    after_ids = {m.get('id') for m in after if m.get('id') is not None}
+    removed = []
+    for index, message in enumerate(before):
+        if message.get('role') not in ('system', 'developer') or message.get('id') is None:
+            continue
+        if _content_key(message) in after_keys:
+            continue
+        if not _positional_id(message, index) and message.get('id') in after_ids:
+            continue
+        removed.append(message)
+    return removed
 
 
 def diagnose(events, status='unknown', paused=False):
@@ -50,8 +88,8 @@ def diagnose(events, status='unknown', paused=False):
 
     snaps = [e for e in events if e.get('kind') == 'context.snapshot']
     for before, after in zip(snaps, snaps[1:]):
-        current = {m.get('id') for m in after.get('payload', {}).get('messages', [])}
-        removed = [m for m in before.get('payload', {}).get('messages', []) if m.get('id') is not None and m.get('id') not in current and m.get('role') in ('system', 'developer')]
+        removed = _removed_instructions(before.get('payload', {}).get('messages', []),
+                                        after.get('payload', {}).get('messages', []))
         if removed:
             add('instruction_removed_' + str(after['seq']), 'Instruction absent from later prompt',
                 f'{len(removed)} system/developer messages disappeared between captured prompts.',

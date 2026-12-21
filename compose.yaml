@@ -1,0 +1,22 @@
+# agent-tracer on one machine: `docker compose up -d`, then open http://localhost:8000.
+# Traces live in the named volume agent-tracer-data and survive restarts and upgrades.
+#
+# The port is published on 127.0.0.1 only, because the server has no login yet (TRC-07).
+# To share it with a team, put an authenticating reverse proxy in front instead of widening this.
+services:
+  agent-tracer:
+    build: .
+    image: agent-tracer:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - agent-tracer-data:/data
+    environment:
+      # Set a long random value to let external agents send traces (X-Tracer-Token header).
+      AGENT_TRACER_INGEST_TOKEN: ${AGENT_TRACER_INGEST_TOKEN:-}
+      # Optional: delete traces older than this many hours.
+      # AGENT_TRACER_RETENTION_HOURS: "168"
+    restart: unless-stopped
+
+volumes:
+  agent-tracer-data:

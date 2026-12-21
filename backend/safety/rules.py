@@ -46,6 +46,11 @@ def _finding(rule, title, severity, clause, observation, seqs=(), paths=(), reme
             'paths': sorted(set(paths)), 'remediation': remediation}
 
 
+def _cites(rid: str, line: str) -> bool:
+    """True if ``line`` names ``rid`` as a whole ID, so SWR-1 is not found inside SWR-14 or SWR-1a."""
+    return re.search(r'(?<!\w)' + re.escape(rid) + r'(?!\w)', line) is not None
+
+
 def _sev(asil, manifest):
     return 'blocker' if is_blocking(asil, manifest) else 'warning'
 
@@ -295,7 +300,7 @@ def requirement_rules(facts: Facts, manifest: dict, baseline, last_edit: int) ->
         if not requirements_for(asil, manifest).get('requirement_test_link'):
             continue
         explicit = any(rid in v.requirements and v.passed and v.seq > last_edit for v in facts.verifications)
-        in_tests = any(e.is_test and any(rid in line for line in e.added) for e in facts.edits)
+        in_tests = any(e.is_test and any(_cites(rid, line) for line in e.added) for e in facts.edits)
         if explicit or ((in_tests or item['verified_by']) and passing_after):
             continue
         linked = in_tests or item['verified_by']
@@ -309,7 +314,7 @@ def requirement_rules(facts: Facts, manifest: dict, baseline, last_edit: int) ->
     for e in facts.edits:
         if e.is_test or not e.requirement_ids or not requirements_for(e.asil, manifest).get('implements_tag'):
             continue
-        if not any(rid in line for line in e.added for rid in e.requirement_ids):
+        if not any(_cites(rid, line) for line in e.added for rid in e.requirement_ids):
             out.append(_finding(
                 'REQ-006', 'Requirement tag not in changed code', 'warning', 'trace',
                 f'{e.path} (ASIL {e.asil}) changed without an @implements tag for {", ".join(e.requirement_ids)} in the changed lines.',

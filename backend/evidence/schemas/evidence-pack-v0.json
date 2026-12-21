@@ -1,0 +1,470 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hardikashah-eng/agent-tracer/blob/main/backend/evidence/schemas/evidence-pack-v0.json",
+  "title": "Agent Tracer Evidence Pack, schema v0",
+  "description": "A record of one AI-assisted code change: what changed, which agent made it, what it did on the way, how the result was verified and reviewed, which requirements it traces to, and which checks ran. Evidence for a functional safety assessor, not a certificate of compliance. See docs/evidence-pack.md.",
+  "$comment": "Major version 0 lives in this file. Minor versions (schema_version 0.N) only add optional properties or enum values, so a pack written for 0.N stays valid under every later 0.M. Keys starting with x- are allowed on every object for producer extensions. The file is pinned by SHA-256 in backend/evidence/pack.py.",
+  "type": "object",
+  "required": ["format", "schema_version", "pack_id", "created_at", "generator", "change", "agent"],
+  "properties": {
+    "format": {
+      "description": "Identifies the document as an Agent Tracer evidence pack.",
+      "const": "agent-tracer/evidence-pack"
+    },
+    "schema_version": {
+      "description": "Schema version the pack was written for: major 0, minor N.",
+      "type": "string",
+      "pattern": "^0\\.(0|[1-9][0-9]*)$"
+    },
+    "schema_sha256": {
+      "description": "SHA-256 of the exact schema file the producer validated against. Optional; when present it must be a released v0 schema hash.",
+      "$ref": "#/$defs/sha256"
+    },
+    "pack_id": {
+      "description": "Producer-assigned identifier, unique per pack.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "created_at": {"$ref": "#/$defs/timestamp"},
+    "generator": {
+      "description": "The tool that wrote the pack.",
+      "type": "object",
+      "required": ["name", "version"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "version": {"$ref": "#/$defs/text"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "change": {"$ref": "#/$defs/change"},
+    "agent": {"$ref": "#/$defs/agent"},
+    "sessions": {
+      "description": "Agent sessions that produced the change.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/session"}
+    },
+    "trajectory": {"$ref": "#/$defs/trajectory"},
+    "verification": {
+      "description": "Verification runs (tests, analysis, coverage, HIL), recorded in the session or reported by CI.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/verification"}
+    },
+    "reviews": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/review"}
+    },
+    "requirements": {
+      "description": "Requirements the change claims to implement or affect, as known when the pack was written.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/requirement"}
+    },
+    "trace_links": {
+      "description": "Links from requirement IDs to the commits, PR, files, edits and tests that cite them.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/trace_link"}
+    },
+    "checks": {
+      "description": "Results of automated checks over this pack (traceability, verification after the last edit, test tampering...).",
+      "type": "array",
+      "items": {"$ref": "#/$defs/check"}
+    },
+    "safety_context": {"$ref": "#/$defs/safety_context"},
+    "limitations": {
+      "description": "What this pack does not show, in plain sentences.",
+      "type": "array",
+      "items": {"$ref": "#/$defs/text"}
+    },
+    "integrity": {"$ref": "#/$defs/integrity"}
+  },
+  "patternProperties": {"^x-": true},
+  "additionalProperties": false,
+  "$defs": {
+    "text": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "long_text": {"type": "string", "maxLength": 200000},
+    "token": {"type": "string", "pattern": "^\\S{1,256}$"},
+    "uri": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:\\S+$", "maxLength": 2048},
+    "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "git_sha": {
+      "description": "Full commit ID: 40 hex digits (SHA-1) or 64 (SHA-256 repositories).",
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "timestamp": {
+      "description": "RFC 3339 date-time with Z or a numeric offset.",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "seq": {
+      "description": "Position in the session, shared by every trajectory entry, so order across prompts, tool calls, edits and verification is total.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "ratio": {"type": "number", "minimum": 0, "maximum": 1},
+    "asil": {"enum": ["QM", "A", "B", "C", "D"]},
+    "requirement_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$"},
+    "requirement_ids": {"type": "array", "items": {"$ref": "#/$defs/requirement_id"}, "uniqueItems": true},
+    "change": {
+      "description": "The change under review: repository, commits, pull request and changed files.",
+      "type": "object",
+      "required": ["repository", "head_commit"],
+      "properties": {
+        "repository": {"$ref": "#/$defs/text"},
+        "base_commit": {"$ref": "#/$defs/git_sha"},
+        "head_commit": {"$ref": "#/$defs/git_sha"},
+        "branch": {"$ref": "#/$defs/text"},
+        "title": {"$ref": "#/$defs/text"},
+        "description": {"$ref": "#/$defs/long_text"},
+        "commits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["sha", "message"],
+            "properties": {
+              "sha": {"$ref": "#/$defs/git_sha"},
+              "message": {"$ref": "#/$defs/long_text"},
+              "author": {"$ref": "#/$defs/text"},
+              "authored_at": {"$ref": "#/$defs/timestamp"},
+              "requirement_ids": {"$ref": "#/$defs/requirement_ids"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        },
+        "pull_request": {
+          "type": "object",
+          "required": ["number"],
+          "properties": {
+            "number": {"type": "integer", "minimum": 1},
+            "url": {"$ref": "#/$defs/uri"},
+            "title": {"$ref": "#/$defs/text"},
+            "body": {"$ref": "#/$defs/long_text"},
+            "state": {"enum": ["draft", "open", "closed", "merged"]},
+            "requirement_ids": {"$ref": "#/$defs/requirement_ids"}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "change_type"],
+            "properties": {
+              "path": {"$ref": "#/$defs/path"},
+              "change_type": {"enum": ["added", "modified", "deleted", "renamed"]},
+              "previous_path": {"$ref": "#/$defs/path"},
+              "lines_added": {"$ref": "#/$defs/count"},
+              "lines_removed": {"$ref": "#/$defs/count"},
+              "sha256_after": {"$ref": "#/$defs/sha256"},
+              "is_test": {"type": "boolean"},
+              "safety_relevant": {"type": "boolean"},
+              "asil": {"$ref": "#/$defs/asil"},
+              "component": {"$ref": "#/$defs/text"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        }
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "agent": {
+      "description": "The AI agent and the configuration it ran with.",
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {"$ref": "#/$defs/text"},
+        "version": {"$ref": "#/$defs/text"},
+        "model": {"$ref": "#/$defs/text"},
+        "provider": {"$ref": "#/$defs/text"},
+        "harness": {"$ref": "#/$defs/text"},
+        "initiator": {"description": "Who started the agent (person or pipeline).", "$ref": "#/$defs/text"},
+        "configuration_sha256": {"description": "Hash of the agent's settings, rules and tool allowlist as run.", "$ref": "#/$defs/sha256"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "session": {
+      "type": "object",
+      "required": ["session_id", "source"],
+      "properties": {
+        "session_id": {"$ref": "#/$defs/token"},
+        "source": {"enum": ["agent-tracer", "claude-code-hooks", "claude-code-log", "codex-log", "otlp", "manual", "other"]},
+        "started_at": {"$ref": "#/$defs/timestamp"},
+        "ended_at": {"$ref": "#/$defs/timestamp"},
+        "trace_sha256": {"description": "Digest of the stored trace (for Agent Tracer sessions, the rule pack's trace_digest).", "$ref": "#/$defs/sha256"},
+        "uri": {"$ref": "#/$defs/uri"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "trajectory": {
+      "description": "What the agent did, in order. Every entry carries a seq from one shared sequence.",
+      "type": "object",
+      "properties": {
+        "recorder": {
+          "type": "object",
+          "required": ["name", "mode"],
+          "properties": {
+            "name": {"$ref": "#/$defs/text"},
+            "version": {"$ref": "#/$defs/text"},
+            "mode": {"enum": ["hooks", "log_import", "sdk", "manual"]}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        },
+        "complete": {"description": "True when the recorder saw the whole session from its first prompt.", "type": "boolean"},
+        "prompts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seq", "role", "sha256"],
+            "properties": {
+              "seq": {"$ref": "#/$defs/seq"},
+              "at": {"$ref": "#/$defs/timestamp"},
+              "role": {"enum": ["user", "system", "agent", "subagent"]},
+              "sha256": {"description": "Hash of the prompt text as sent, so the text can be withheld and still be checked.", "$ref": "#/$defs/sha256"},
+              "text": {"$ref": "#/$defs/long_text"},
+              "redacted": {"type": "boolean"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        },
+        "tool_calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seq", "tool", "status"],
+            "properties": {
+              "seq": {"$ref": "#/$defs/seq"},
+              "at": {"$ref": "#/$defs/timestamp"},
+              "tool": {"$ref": "#/$defs/text"},
+              "call_id": {"$ref": "#/$defs/token"},
+              "status": {"enum": ["ok", "error", "denied", "unknown"]},
+              "input_sha256": {"$ref": "#/$defs/sha256"},
+              "output_sha256": {"$ref": "#/$defs/sha256"},
+              "summary": {"$ref": "#/$defs/text"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seq", "path", "operation"],
+            "properties": {
+              "seq": {"$ref": "#/$defs/seq"},
+              "at": {"$ref": "#/$defs/timestamp"},
+              "path": {"$ref": "#/$defs/path"},
+              "operation": {"enum": ["create", "modify", "delete", "rename"]},
+              "tool": {"$ref": "#/$defs/text"},
+              "call_id": {"$ref": "#/$defs/token"},
+              "diff_sha256": {"$ref": "#/$defs/sha256"},
+              "lines_added": {"$ref": "#/$defs/count"},
+              "lines_removed": {"$ref": "#/$defs/count"},
+              "is_test": {"type": "boolean"},
+              "requirement_ids": {"$ref": "#/$defs/requirement_ids"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        }
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "verification": {
+      "type": "object",
+      "required": ["type", "passed", "source"],
+      "properties": {
+        "id": {"$ref": "#/$defs/token"},
+        "seq": {"description": "Position in the trajectory when the run happened inside the session.", "$ref": "#/$defs/seq"},
+        "type": {"enum": ["unit_test", "integration_test", "system_test", "hil_test", "static_analysis", "coverage", "build", "lint", "other"]},
+        "passed": {"type": "boolean"},
+        "source": {"description": "recorded: seen in the session; ci: reported by a pipeline; inferred: guessed from a shell command; manual: entered by a person.", "enum": ["recorded", "ci", "inferred", "manual"]},
+        "tool": {"$ref": "#/$defs/text"},
+        "tool_version": {"$ref": "#/$defs/text"},
+        "qualified": {"description": "The project lists this tool as qualified for the ASIL (ISO 26262-8 clause 11).", "type": "boolean"},
+        "command": {"$ref": "#/$defs/text"},
+        "commit": {"description": "Commit the run verified.", "$ref": "#/$defs/git_sha"},
+        "started_at": {"$ref": "#/$defs/timestamp"},
+        "finished_at": {"$ref": "#/$defs/timestamp"},
+        "counts": {
+          "type": "object",
+          "properties": {
+            "total": {"$ref": "#/$defs/count"},
+            "passed": {"$ref": "#/$defs/count"},
+            "failed": {"$ref": "#/$defs/count"},
+            "skipped": {"$ref": "#/$defs/count"},
+            "errors": {"$ref": "#/$defs/count"}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        },
+        "coverage": {
+          "type": "object",
+          "properties": {
+            "statement": {"$ref": "#/$defs/ratio"},
+            "branch": {"$ref": "#/$defs/ratio"},
+            "mcdc": {"$ref": "#/$defs/ratio"}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        },
+        "tests": {"description": "Test files or test IDs the run covered.", "type": "array", "items": {"$ref": "#/$defs/text"}},
+        "report_sha256": {"$ref": "#/$defs/sha256"},
+        "report_uri": {"$ref": "#/$defs/uri"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "required": ["reviewer", "decision"],
+      "properties": {
+        "reviewer": {"$ref": "#/$defs/text"},
+        "role": {"$ref": "#/$defs/text"},
+        "independent": {"description": "The reviewer neither wrote nor started the change.", "type": "boolean"},
+        "decision": {"enum": ["approved", "changes_requested", "commented", "dismissed"]},
+        "at": {"$ref": "#/$defs/timestamp"},
+        "commit": {"$ref": "#/$defs/git_sha"},
+        "uri": {"$ref": "#/$defs/uri"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "requirement": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": {"$ref": "#/$defs/requirement_id"},
+        "title": {"$ref": "#/$defs/text"},
+        "status": {"$ref": "#/$defs/text"},
+        "asil": {"$ref": "#/$defs/asil"},
+        "source": {"description": "Requirements tool or baseline name (Jira, DOORS, Polarion...).", "$ref": "#/$defs/text"},
+        "uri": {"$ref": "#/$defs/uri"},
+        "baseline_sha256": {"$ref": "#/$defs/sha256"}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "trace_link": {
+      "type": "object",
+      "required": ["requirement_id", "target", "found_in", "method"],
+      "properties": {
+        "requirement_id": {"$ref": "#/$defs/requirement_id"},
+        "target": {
+          "type": "object",
+          "required": ["kind", "ref"],
+          "properties": {
+            "kind": {"enum": ["commit", "pull_request", "file", "edit", "verification", "test"]},
+            "ref": {"description": "Commit ID, PR number, file path, edit seq, verification id or test ID, as text.", "$ref": "#/$defs/text"}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        },
+        "found_in": {"enum": ["commit_message", "pr_title", "pr_body", "session_goal", "edit_payload", "code_comment", "test_tag", "manual"]},
+        "method": {"description": "explicit: the ID is written at the target; inferred: derived by a tool.", "enum": ["explicit", "inferred"]}
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "status", "engine"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$"},
+        "name": {"$ref": "#/$defs/text"},
+        "status": {"enum": ["pass", "fail", "warn", "pending", "not_run", "error"]},
+        "engine": {"$ref": "#/$defs/text"},
+        "engine_version": {"$ref": "#/$defs/text"},
+        "summary": {"$ref": "#/$defs/text"},
+        "at": {"$ref": "#/$defs/timestamp"},
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["severity", "message"],
+            "properties": {
+              "severity": {"enum": ["blocker", "warning", "info"]},
+              "message": {"$ref": "#/$defs/text"},
+              "evidence_seqs": {"type": "array", "items": {"$ref": "#/$defs/seq"}},
+              "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+              "requirement_ids": {"$ref": "#/$defs/requirement_ids"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        }
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "safety_context": {
+      "description": "Safety classification the change was checked under. Claims for an assessor to confirm, not a verdict.",
+      "type": "object",
+      "properties": {
+        "asil": {"$ref": "#/$defs/asil"},
+        "components": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+        "safety_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "requirements_baseline_sha256": {"$ref": "#/$defs/sha256"},
+        "tool_confidence": {
+          "type": "object",
+          "properties": {
+            "tool_impact": {"enum": ["TI1", "TI2"]},
+            "tool_error_detection": {"enum": ["TD1", "TD2", "TD3"]},
+            "tool_confidence_level": {"enum": ["TCL1", "TCL2", "TCL3"]},
+            "basis": {"$ref": "#/$defs/text"},
+            "assessed_by": {"$ref": "#/$defs/text"}
+          },
+          "patternProperties": {"^x-": true},
+          "additionalProperties": false
+        }
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    },
+    "integrity": {
+      "description": "Digest of the pack's content, and room for a hash chain and signatures.",
+      "type": "object",
+      "required": ["canonicalization", "content_sha256"],
+      "properties": {
+        "canonicalization": {
+          "description": "agent-tracer-c14n-v0: the pack without its integrity member, as JSON with sorted keys, separators ',' and ':', no ASCII escaping, UTF-8.",
+          "enum": ["agent-tracer-c14n-v0"]
+        },
+        "content_sha256": {"$ref": "#/$defs/sha256"},
+        "previous_pack_sha256": {
+          "description": "content_sha256 of the previous pack in a chain, or null for the first.",
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "signatures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key_id", "algorithm", "value"],
+            "properties": {
+              "key_id": {"$ref": "#/$defs/text"},
+              "algorithm": {"$ref": "#/$defs/token"},
+              "value": {"type": "string", "pattern": "^[A-Za-z0-9+/_=-]+$", "maxLength": 16384},
+              "signed_at": {"$ref": "#/$defs/timestamp"}
+            },
+            "patternProperties": {"^x-": true},
+            "additionalProperties": false
+          }
+        }
+      },
+      "patternProperties": {"^x-": true},
+      "additionalProperties": false
+    }
+  }
+}

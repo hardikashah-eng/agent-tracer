@@ -1,0 +1,2 @@
+# The evidence pack schema is pinned by the SHA-256 of its bytes: never rewrite its line endings.
+backend/evidence/schemas/*.json -text

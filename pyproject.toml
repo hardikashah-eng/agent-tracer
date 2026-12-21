@@ -28,4 +28,4 @@ Source = "https://github.com/hardikashah-eng/agent-tracer"
 include = ["backend", "backend.*"]
 
 [tool.setuptools.package-data]
-backend = ["ui/*", "ui/**/*"]
+backend = ["ui/*", "ui/**/*", "evidence/schemas/*.json"]

@@ -3,12 +3,38 @@ import copy
 import json
 import hashlib
 
+# Provider fields that carry prompt tokens besides `content`. OpenAI-style assistant
+# turns that call tools send `content: None` and put the calls here.
+_CALL_FIELDS = ('tool_calls', 'function_call')
+
+
+def _serialize(msg):
+    """Text that stands for everything the message sends to the model.
+
+    `content: None` (an assistant tool-call turn) counts as no text rather than the
+    JSON literal "null", and any tool/function call the message carries is appended
+    as JSON so it is counted, hashed and diffed. Plain messages serialize exactly
+    as before, so their hashes and estimates do not change.
+    """
+    content = msg.get('content')
+    if content is None:
+        text = ''
+    elif isinstance(content, str):
+        text = content
+    else:
+        text = json.dumps(content, ensure_ascii=False, default=str)
+    calls = {k: msg[k] for k in _CALL_FIELDS if msg.get(k)}
+    if not calls:
+        return text
+    extra = json.dumps(calls, ensure_ascii=False, default=str, sort_keys=True)
+    return f'{text}\n{extra}' if text else extra
+
+
 def snapshot_context(tracer, session, label, messages, state=None, provenance=None, *, call_id=None, goal=None):
     """Call immediately before sending messages to a model; counts are estimates, not tokenizer output."""
     parts = []
     for i, msg in enumerate(messages):
-        content = msg.get('content', '')
-        serialized = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
+        serialized = _serialize(msg)
         role = msg.get('role', 'unknown')
         category = msg.get('category') or ('tool' if role == 'tool' else 'system' if role in ('system', 'developer') else 'conversation')
         parts.append({'id': msg.get('id', f'{role}-{i}'), 'role': role, 'category': category,

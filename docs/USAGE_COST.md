@@ -17,9 +17,10 @@ API: `GET /api/sessions/{id}/usage` (per call, per model, per tool) and
 - **Tokens** are read from the completion event's `usage` (or `tokens`) using the
   same aliases as the flame chart: `input_tokens`/`prompt_tokens`,
   `output_tokens`/`completion_tokens`, cached input (`cache_read_input_tokens`,
-  `prompt_tokens_details.cached_tokens`) and reasoning
-  (`completion_tokens_details.reasoning_tokens`). Cached and reasoning tokens are
-  subsets and are never added twice. Calls with no usage add nothing; text is
+  `prompt_tokens_details.cached_tokens`), cache writes
+  (`cache_creation_input_tokens`) and reasoning
+  (`completion_tokens_details.reasoning_tokens`). Cached, cache-write and
+  reasoning tokens are subsets and are never added twice. Calls with no usage add nothing; text is
   never turned into an estimated token count.
 - **Model** is the completion payload's `response_model` or `model`, else the
   event name.
@@ -36,10 +37,18 @@ case-insensitive regular expression and the first match wins.
 ```json
 {"models": [
   {"match": "^example-large", "input": 3.0, "output": 15.0, "cached_input": 0.3,
+   "cache_write_input": 3.75,
    "tiers": [{"min_input_tokens": 200000, "input": 6.0, "output": 22.5}]},
   {"match": "^my-vllm-", "input": 0.0, "output": 0.0}
 ]}
 ```
+
+Cache reads are charged at `cached_input` and cache writes at
+`cache_write_input`; either falls back to `input` when absent. Some providers
+charge a premium to write a prompt cache (Anthropic lists 1.25x base input for
+5-minute writes and 2x for 1-hour writes), so set `cache_write_input` or those
+calls are under-counted. One rate covers all writes for a model; use the rate for
+the cache lifetime you mostly use.
 
 A tier applies to one call when its input tokens reach `min_input_tokens`.
 `examples/prices.example.json` is a placeholder to copy; agent-tracer ships no

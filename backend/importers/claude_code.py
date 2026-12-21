@@ -2,12 +2,16 @@
 
 Each assistant API response becomes an llm call (one `message.id` may span several lines,
 one per content block); each `tool_use` block becomes a tool call that ends at the matching
-`tool_result`. Thinking blocks are never imported. Text is kept as bounded previews.
+`tool_result`. User text becomes `user.message` even when it shares a record with tool
+results; Claude Code's interrupt markers become `turn.aborted`. Thinking blocks are never
+imported. Text is kept as bounded previews.
 """
 from .common import Timeline, bounded, parse_ts, preview, read_jsonl, stable_session_id, text_length, tool_error
 
 SOURCE = 'claude-code'
 HEADER_TYPES = {'summary', 'file-history-snapshot'}  # may precede the first line that carries sessionId
+# Claude Code writes '[Request interrupted by user]' (or '... for tool use]') as user text when Esc stops a turn.
+INTERRUPT_PREFIX = '[Request interrupted by user'
 
 
 def looks_like(obj):
@@ -47,6 +51,20 @@ def _text_of(content):
     return ''
 
 
+def _user_text_event(obj, text, sidechain):
+    """(kind, payload) for a run of user text, or None when it is empty or Claude Code's own meta text."""
+    if not text.strip():
+        return None
+    if obj.get('isCompactSummary'):
+        return 'context.compacted', {'summary_preview': preview(text)}
+    if obj.get('isMeta'):
+        return None
+    marker = text.strip()
+    if marker.startswith(INTERRUPT_PREFIX) and marker.endswith(']'):
+        return 'turn.aborted', {'reason': preview(marker[1:-1], 200), 'sidechain': sidechain}
+    return 'user.message', {'text': preview(text), 'sidechain': sidechain}
+
+
 def parse(path):
     """Return {'native_id', 'events', 'metadata', 'status'} or None when the file holds no activity."""
     timeline = Timeline()
@@ -57,6 +75,7 @@ def parse(path):
     tool_starts = {}    # tool_use id -> (message id)
     results = {}        # tool_use id -> (ts, payload, is_error)
     user_events = []
+    after_result = {}   # tool_use id -> user events that followed its tool_result in the same record
     skipped = 0
     for _, obj in read_jsonl(path):
         if '_skipped' in obj:
@@ -95,24 +114,37 @@ def parse(path):
                     call['tools'].append((ts, block))
                     tool_starts[block['id']] = mid
         else:
-            blocks = content if isinstance(content, list) else []
-            tool_results = [b for b in blocks if isinstance(b, dict) and b.get('type') == 'tool_result']
-            for block in tool_results:
-                body = block.get('content')
-                text = _text_of(body) if not isinstance(body, str) else body
-                results[block.get('tool_use_id')] = (ts, text, bool(block.get('is_error')))
-            if not tool_results:
-                text = _text_of(content)
-                if text.strip():
-                    if obj.get('isCompactSummary'):
-                        user_events.append((ts, 'context.compacted', {'summary_preview': preview(text)}))
-                    elif not obj.get('isMeta'):
-                        goal = goal or text.strip()
-                        user_events.append((ts, 'user.message', {'text': preview(text), 'sidechain': sidechain}))
+            # One user record may interleave tool_result blocks with text the user typed (or an
+            # interrupt marker). Each run of text becomes its own event, placed after the result
+            # that precedes it in the record, so nothing the user said is dropped.
+            if isinstance(content, str):
+                content = [{'type': 'text', 'text': content}]
+            runs, run, after = [], None, None
+            for block in content if isinstance(content, list) else []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get('type') == 'tool_result':
+                    body = block.get('content')
+                    text = _text_of(body) if not isinstance(body, str) else body
+                    results[block.get('tool_use_id')] = (ts, text, bool(block.get('is_error')))
+                    after, run = block.get('tool_use_id'), None
+                elif block.get('type') == 'text' and isinstance(block.get('text'), str):
+                    if run is None:
+                        run = (after, [])
+                        runs.append(run)
+                    run[1].append(block['text'])
+            for after_id, texts in runs:
+                text = '\n'.join(texts)
+                event = _user_text_event(obj, text, sidechain)
+                if event is None:
+                    continue
+                if event[0] == 'user.message':
+                    goal = goal or text.strip()
+                (user_events if after_id is None else after_result.setdefault(after_id, [])).append((ts, *event))
         if ts is not None:
             prev_ts = ts
             last_ts = ts if last_ts is None else max(last_ts, ts)
-    if not order and not user_events:
+    if not order and not user_events and not after_result:
         return None
     first_ts = min((t for t in [*(c['start'] for c in calls.values()), *(u[0] for u in user_events)] if t is not None), default=None)
     start_payload = {'source': SOURCE, 'session_id': native_id}
@@ -149,9 +181,14 @@ def parse(path):
                     payload['error'] = preview(text, 500)
                 timeline.add(rts, 'tool.error' if is_error else 'tool.after', name, payload, call_id=tid,
                              error=tool_error(text) if is_error else None)
+                for uts, kind, upayload in after_result.pop(tid, ()):
+                    timeline.add(uts, kind, 'user', upayload)
             else:
                 open_tools += 1
                 timeline.add(last_ts, 'tool.incomplete', name, {'source': SOURCE}, call_id=tid)
+    for events in after_result.values():  # results whose tool_use is not in the file
+        for uts, kind, upayload in events:
+            timeline.add(uts, kind, 'user', upayload)
     status = 'interrupted' if open_tools else 'completed'
     timeline.add(last_ts, 'agent.completed' if status == 'completed' else 'agent.interrupted', SOURCE, {'source': SOURCE})
     if models:

@@ -1,0 +1,16 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "/home/user/.claude/projects/-home-user-ros2-ws/abc123.jsonl",
+  "cwd": "/home/user/ros2_ws",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "python -m pytest -q",
+    "description": "Run test suite"
+  },
+  "tool_use_id": "toolu_01FAIL",
+  "error": "Exit code 1\nFAILED tests/test_odom.py::test_drift",
+  "is_interrupt": false,
+  "duration_ms": 4187
+}

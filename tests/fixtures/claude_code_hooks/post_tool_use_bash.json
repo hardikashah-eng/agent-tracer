@@ -1,0 +1,20 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "/home/user/.claude/projects/-home-user-ros2-ws/abc123.jsonl",
+  "cwd": "/home/user/ros2_ws",
+  "permission_mode": "default",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "colcon test --packages-select nav2_controller",
+    "description": "Run package tests"
+  },
+  "tool_response": {
+    "stdout": "Summary: 1 package finished",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false
+  },
+  "tool_use_id": "toolu_01BASH",
+  "duration_ms": 41873
+}

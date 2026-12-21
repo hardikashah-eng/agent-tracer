@@ -1,12 +1,33 @@
-"""SQLite session snapshots; one server worker, durable commits before publication."""
+"""SQLite session snapshots; one server worker, durable commits before publication.
+
+SQLite is the default trace store. ``AGENT_TRACER_DB=postgresql://...`` selects the Postgres
+stores in backend/pg_storage.py instead; use :func:`open_store`, :func:`open_labels` and
+:func:`open_ledger` to get whichever one the target names.
+"""
 import json
 import sqlite3
 from pathlib import Path
 from threading import RLock
 
+POSTGRES_SCHEMES = ('postgresql://', 'postgres://')
+
+
+def is_postgres_url(target) -> bool:
+    return isinstance(target, str) and target[:13].lower().startswith(POSTGRES_SCHEMES)
+
+
+def describe_target(target) -> str:
+    """The store location for messages: a SQLite path, or a Postgres URL without its password."""
+    if is_postgres_url(target):
+        from .pg_storage import redact_url
+        return redact_url(target)
+    return str(target)
+
 
 class SQLiteStore:
     def __init__(self, path):
+        if is_postgres_url(str(path)):
+            raise ValueError(f'{describe_target(str(path))} is a Postgres URL; open it with backend.storage.open_store')
         if str(path) != ':memory:':
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = RLock()
@@ -36,3 +57,27 @@ class SQLiteStore:
 
     def close(self):
         self.db.close()
+
+
+def open_store(target):
+    """Session store for AGENT_TRACER_DB: SQLite by default, Postgres for a postgresql:// URL."""
+    if is_postgres_url(str(target)):
+        from .pg_storage import PostgresStore
+        return PostgresStore(str(target))
+    return SQLiteStore(target)
+
+
+def open_labels(target):
+    if is_postgres_url(str(target)):
+        from .pg_storage import PostgresLabels
+        return PostgresLabels(str(target))
+    from .labels import SQLiteLabels
+    return SQLiteLabels(target)
+
+
+def open_ledger(target):
+    if is_postgres_url(str(target)):
+        from .pg_storage import PostgresLedger
+        return PostgresLedger(str(target))
+    from .advisor.ledger import SQLiteLedger
+    return SQLiteLedger(target)

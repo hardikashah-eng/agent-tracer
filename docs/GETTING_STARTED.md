@@ -309,6 +309,7 @@ this test suite.
 Keep the server bound to loopback. Only external ingestion writes require a token;
 read APIs, debugger controls, and WebSockets are unauthenticated. There is no
 automatic redaction, retention policy, multi-worker support. SQLite stores captured traces, not resumable task stacks.
+For a shared server, Postgres can replace SQLite: see [POSTGRES.md](POSTGRES.md).
 Do not expose the server publicly or trace credentials/private payloads.
 Use one backend worker. Context token counts and demo ablation results are
 estimates/synthetic, not provider billing or proof of causal model influence.

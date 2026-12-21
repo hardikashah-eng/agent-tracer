@@ -6,7 +6,7 @@ import time
 import uuid
 import os
 from threading import RLock
-from .storage import SQLiteStore
+from .storage import open_store
 from .redact import configured_mode, redact_events, redact_value
 from dataclasses import dataclass, field
 
@@ -186,5 +186,5 @@ def configured_retention():
     return None if hours is None else float(hours) * 3600
 
 
-tracer = Tracer(SQLiteStore(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3')),
+tracer = Tracer(open_store(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3')),
                 retention_seconds=configured_retention())

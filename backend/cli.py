@@ -87,7 +87,7 @@ def build_parser():
         cmd = sub.add_parser(name, help=help_text)
         cmd.add_argument('--host', default='127.0.0.1', help='bind address (default 127.0.0.1)')
         cmd.add_argument('--port', type=int, default=None, help=f'port (default {DEFAULT_PORT}, or the next free one)')
-        cmd.add_argument('--db', default=None, help='SQLite trace store (default ~/.agent-tracer/agent-tracer.sqlite3)')
+        cmd.add_argument('--db', default=None, help='SQLite file or postgresql:// URL (default ~/.agent-tracer/agent-tracer.sqlite3)')
         cmd.add_argument('--allow-remote', action='store_true',
                          help='allow a non-loopback --host; the server has no authentication')
         if name == 'open':
@@ -100,13 +100,14 @@ def build_parser():
 
 def configure_environment(args, env=None):
     """Point the trace store at a per-user location before backend.tracer is imported."""
+    from .storage import is_postgres_url
     env = os.environ if env is None else env
     if args.db:
-        env['AGENT_TRACER_DB'] = str(Path(args.db).expanduser())
+        env['AGENT_TRACER_DB'] = args.db if is_postgres_url(args.db) else str(Path(args.db).expanduser())
     elif 'AGENT_TRACER_DB' not in env:
         home = default_home(env)
         env['AGENT_TRACER_DB'] = str(home / 'agent-tracer.sqlite3')
-    if env['AGENT_TRACER_DB'] != ':memory:':
+    if env['AGENT_TRACER_DB'] != ':memory:' and not is_postgres_url(env['AGENT_TRACER_DB']):
         Path(env['AGENT_TRACER_DB']).parent.mkdir(parents=True, exist_ok=True)
     return env['AGENT_TRACER_DB']
 
@@ -127,7 +128,8 @@ def main(argv=None, *, run=None, opener=webbrowser.open, free=port_free, env=Non
     url_host = 'localhost' if args.host in ('127.0.0.1', '0.0.0.0', '::', 'localhost') else args.host
     url = f'http://{url_host}:{port}/'
     print(f'agent-tracer {version()} on {url}', file=sys.stderr)
-    print(f'  traces: {db}', file=sys.stderr)
+    from .storage import describe_target
+    print(f'  traces: {describe_target(db)}', file=sys.stderr)
     if ui is None:
         print('  UI not bundled: install from a release wheel, or run `python tools/bundle_ui.py` in a checkout. '
               f'API docs: {url}docs', file=sys.stderr)

@@ -500,6 +500,35 @@ async def infrastructure():
 async def plan(baseline: str, candidate: str):
     return experiment_plan(get_session(baseline), get_session(candidate))
 
+# One trace tree across agents: sessions stitched by the W3C traceparent each called agent recorded.
+from .trace_tree import build_traces  # noqa: E402  (kept beside its routes)
+
+def _trace_bodies():
+    return [{'id': s.id, 'status': s.status, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}
+            for s in tracer.all() if not (s.metadata or {}).get('analysis')]
+
+@app.get('/api/traces')
+def list_traces(all: bool = False):
+    """Traces that crossed agents (or every trace with all=true), without their trees."""
+    return [{k: t[k] for k in ('trace_id', 'sessions', 'agents', 'frameworks', 'span_count', 'multi_agent', 'warnings')}
+            | {'handoffs': len(t['handoffs'])}
+            for t in build_traces(_trace_bodies()) if all or t['multi_agent']]
+
+@app.get('/api/traces/{trace_id}')
+def get_trace(trace_id: str):
+    trace = next((t for t in build_traces(_trace_bodies()) if t['trace_id'] == trace_id.lower()), None)
+    if trace is None:
+        raise HTTPException(404, 'Trace not found')
+    return trace
+
+@app.get('/api/sessions/{sid}/trace')
+def session_trace_tree(sid: str):
+    get_session(sid)
+    trace = next((t for t in build_traces(_trace_bodies()) if sid in t['sessions']), None)
+    if trace is None:  # an analysis session belongs to no trace
+        raise HTTPException(404, 'Session is not part of a trace')
+    return trace
+
 @app.post('/api/trials')
 async def trials(req: TrialRequest):
     a, b = get_session(req.baseline_id), get_session(req.candidate_id)

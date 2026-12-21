@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
 from .ui_assets import find_ui_dir
+from .version import __version__
 from .diagnosis import diagnose
 import copy
 from .agent import example_agent
@@ -67,7 +68,7 @@ async def lifespan(_app):
                 await sweep
 
 
-app = FastAPI(title='Agent Tracer', version='1.1.0', lifespan=lifespan)
+app = FastAPI(title='Agent Tracer', version=__version__, lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'], allow_credentials=True, allow_methods=['*'], allow_headers=['*'])
 
 class SessionMetadata(BaseModel):
@@ -165,6 +166,12 @@ def export_otlp(sid: str, include_content: bool = False, max_content_chars: int 
     return JSONResponse(session_to_otlp(body, include_content=include_content, max_content_chars=max_content_chars),
                         headers={'Content-Disposition': f'attachment; filename="agent-tracer-{s.id}.otlp.json"',
                                  'Cache-Control': 'no-store'})
+
+
+@app.get('/api/version')
+def api_version():
+    """The running server's version: pyproject.toml's [project] version (backend/version.py)."""
+    return {'name': 'agent-tracer', 'version': __version__}
 
 
 @app.get('/api/sessions')

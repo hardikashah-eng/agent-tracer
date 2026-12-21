@@ -27,6 +27,7 @@ from types import SimpleNamespace
 
 from .comparison import compare
 from .diagnosis import diagnose
+from .version import __version__
 
 PROTOCOL = '2025-06-18'
 MAX_TEXT = 40_000
@@ -344,7 +345,7 @@ def handle(message: dict, reader: TraceReader) -> dict | None:
         version = (message.get('params') or {}).get('protocolVersion') or PROTOCOL
         return {'jsonrpc': '2.0', 'id': mid, 'result': {
             'protocolVersion': version, 'capabilities': {'tools': {}},
-            'serverInfo': {'name': 'agent-tracer', 'version': '1.0.0'},
+            'serverInfo': {'name': 'agent-tracer', 'version': __version__},
             'instructions': 'Read-only access to Agent Tracer sessions. Start with list_sessions or find_errors, '
                             'then get_session and get_events for detail.'}}
     if method == 'ping':

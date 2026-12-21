@@ -22,11 +22,8 @@ PORT_SEARCH = 20
 
 
 def version():
-    try:
-        from importlib.metadata import PackageNotFoundError, version as dist_version
-        return dist_version('agent-tracer')
-    except PackageNotFoundError:
-        return '2.0.0.dev0+source'
+    from .version import __version__  # pyproject.toml's [project] version; see backend/version.py
+    return __version__
 
 
 def default_home(env=None):

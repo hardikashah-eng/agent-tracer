@@ -43,6 +43,11 @@ def _validate(args) -> int:
         results.append({'path': path, 'valid': not errors, 'readable': True, 'errors': errors})
         if errors and code == 0:
             code = 1
+        if args.checks and not errors:  # TRC-27: judge the change only once the record is well formed
+            from .checks import failed, run_checks
+            results[-1]['checks'] = run_checks(load_pack(path))
+            if failed(results[-1]['checks']) and code == 0:
+                code = 1
     if args.format == 'json':
         print(json.dumps({'schema_version': SCHEMA_VERSION, 'schema_sha256': SCHEMA_SHA256, 'results': results},
                          indent=2))
@@ -50,6 +55,9 @@ def _validate(args) -> int:
         for r in results:
             if r['valid']:
                 print(f"{r['path']}: valid (evidence pack schema {SCHEMA_VERSION})")
+                if 'checks' in r:
+                    from .checks import format_checks
+                    print('\n'.join(format_checks(r['checks'])))
             else:
                 label = 'unreadable' if not r['readable'] else f"invalid, {len(r['errors'])} problem(s)"
                 print(f"{r['path']}: {label}")
@@ -91,6 +99,8 @@ def build_parser(prog: str = 'python -m backend.evidence') -> argparse.ArgumentP
     v = sub.add_parser('validate', help='check packs against schema v0 and its consistency rules')
     v.add_argument('packs', nargs='+', metavar='PACK', help='evidence pack JSON file(s)')
     v.add_argument('--format', choices=('text', 'json'), default='text')
+    v.add_argument('--checks', action='store_true',
+                   help='also run TRACE, TESTS-AFTER-LAST-EDIT and TEST-TAMPER on valid packs; a failed check exits 1')
     s = sub.add_parser('schema', help='show the pinned schema version, path and SHA-256')
     s.add_argument('--print', action='store_true', help='print the schema itself')
     d = sub.add_parser('digest', help='print the content SHA-256 used in integrity.content_sha256')

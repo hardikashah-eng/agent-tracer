@@ -66,6 +66,10 @@ accepts the same packs.
 The JSON is parsed strictly: duplicate keys, `NaN` and `Infinity` are refused, because they make
 a record ambiguous.
 
+Validation says the record is well formed, not that the change is traced and tested. For that,
+`agent-tracer evidence validate --checks` runs the [evidence checks](EVIDENCE_CHECKS.md):
+`TRACE`, `TESTS-AFTER-LAST-EDIT` and `TEST-TAMPER`.
+
 ## Structure
 
 Required: `format`, `schema_version`, `pack_id`, `created_at`, `generator`, `change`, `agent`.

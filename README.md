@@ -59,6 +59,13 @@ tool calls, errors and a one-line headline (`Failed after 1m 15s: …; first in 
 timeout`). Filter with `--status`, `-q`, `--errors`, `--since-hours`; API `GET /api/overview`.
 See [docs/SESSION_OVERVIEW.md](docs/SESSION_OVERVIEW.md).
 
+## Replay a bad run offline
+
+`agent-tracer record -- python my_agent.py` saves every OpenAI/Anthropic call and `@tool` call to a
+cassette; `agent-tracer replay RUN_ID -- python my_agent.py` runs the agent again with the recorded
+answers, offline and at no model cost, and reports where it now asks something different. Python:
+`with backend.cassette.replay(run_id): ...`. See [docs/REPLAY.md](docs/REPLAY.md).
+
 ## Integrate with your own harness
 
 ```python
@@ -100,7 +107,7 @@ diagnose a run and compare it with a passing one. See [docs/TRACE_MCP.md](docs/T
 
 ## Limits and security
 
-Development prototype, not production-hardened: SQLite-backed captured session storage, no authentication, pattern-based secret redaction only ([docs/REDACTION.md](docs/REDACTION.md)), no trace retention policy, no distributed workers, and no deterministic model replay. The example agent deliberately simulates LLM/tool calls and reports synthetic token counts. Never expose the server publicly or send secrets in trace payloads. The `step` control is checkpoint-level stepping, not Python source-line stepping or stepping inside model inference. Captured sessions survive restart; unfinished runs become interrupted and cannot resume.
+Development prototype, not production-hardened: SQLite-backed captured session storage, no authentication, pattern-based secret redaction only ([docs/REDACTION.md](docs/REDACTION.md)), no trace retention policy, no distributed workers, and model replay only from recorded cassettes ([docs/REPLAY.md](docs/REPLAY.md)). The example agent deliberately simulates LLM/tool calls and reports synthetic token counts. Never expose the server publicly or send secrets in trace payloads. The `step` control is checkpoint-level stepping, not Python source-line stepping or stepping inside model inference. Captured sessions survive restart; unfinished runs become interrupted and cannot resume.
 
 ## Context Evolution Explorer
 

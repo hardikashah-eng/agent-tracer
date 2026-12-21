@@ -75,6 +75,7 @@ def _requirement_summary(facts, baseline: Baseline) -> list[dict]:
         item = baseline.get(rid)
         out.append({'id': rid, 'known': item is not None, 'status': item.get('status') if item else None,
                     'approved': baseline.is_approved(item) if item else False, 'asil': item['asil'] if item else None,
+                    'asil_decomposed_from': item.get('asil_decomposed_from') if item else None,
                     'components': item['components'] if item else [], 'title': item.get('title') if item else None})
     return out
 

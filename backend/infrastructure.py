@@ -4,7 +4,14 @@ import math
 FIELDS = ('node_id', 'binary_version', 'bsp_version', 'scenario_id', 'model_version')
 
 
+def is_analysis(session):
+    """Sessions the server records for its own results (paired trials, recorded interventions)."""
+    return bool((session.metadata or {}).get('analysis'))
+
+
 def correlate(sessions):
+    # Analysis sessions are reports about other runs, not runs; usage, advisor and overview skip them too.
+    sessions = [s for s in sessions if not is_analysis(s)]
     groups = []
     completed = [s for s in sessions if s.status in ('completed', 'failed')]
     for field in FIELDS:

@@ -288,3 +288,22 @@ def test_http_runner_against_a_fake_farm():
     with pytest.raises(HilError) as exc:
         HttpRunner({'url': 'http://127.0.0.1:9'}, env={}).status('j1')
     assert exc.value.code == 5
+
+
+def test_profile_diff_without_delta_pct_still_finishes_the_job(repo, monkeypatch):
+    # A rig runner may report a profile-diff entry without a numeric delta_pct; the job must still finish.
+    from backend.hil.runners import MockRunner
+    real = MockRunner._result
+
+    def without_delta(self, request):
+        result = real(self, request)
+        result['profile_diff'] = [{k: v for k, v in d.items() if k != 'delta_pct'} for d in result['profile_diff']]
+        result['profile_diff'].append({'task': 'brake_10ms', 'function': 'other', 'delta_pct': '7.5'})
+        return result
+
+    monkeypatch.setattr(MockRunner, '_result', without_delta)
+    change(repo, 'v.push_back(out);')
+    out = core.run(project(repo))
+    assert out['status'] == 'fail' and any(f['rule'] == 'PERF-002' for f in out['findings'])
+    lines = (repo / '.hil/jobs' / out['job_id'] / 'profile.txt').read_text().splitlines()
+    assert lines[0] == 'brake_10ms\tother\t+7.5%' and lines[1].endswith('\tn/a')

@@ -11,6 +11,7 @@ seeded bootstrap confidence interval of the relative change of the mean:
 """
 from __future__ import annotations
 
+import math
 import random
 from statistics import fmean
 
@@ -68,9 +69,33 @@ def next_step(baseline: list, candidate: list, threshold: float, max_repetitions
     return 'stop_inconclusive' if len(candidate or []) >= max_repetitions else 'continue'
 
 
-def budget_value(metric: str, samples: list) -> float | None:
-    """Value checked against an absolute budget: worst run for peaks, misses and stack; mean otherwise."""
+def budget_value(metric: str, samples: list, *, higher_is_better: bool = False) -> float | None:
+    """Value checked against an absolute budget: worst run for peaks, misses and stack; mean otherwise.
+
+    The worst run is the highest sample for a lower-is-better metric and the lowest for a
+    higher-is-better one (a ``peak_fps`` floor is broken by the slowest run, not the fastest).
+    """
     if not samples:
         return None
     worst_case = metric.startswith(('peak', 'max')) or metric.endswith('misses') or 'stack' in metric
-    return max(samples) if worst_case else fmean(samples)
+    if not worst_case:
+        return fmean(samples)
+    return min(samples) if higher_is_better else max(samples)
+
+
+def mover_delta(entry: dict) -> float | None:
+    """A profile-diff entry's ``delta_pct`` as a finite number, or None when the runner sent none or a non-number."""
+    value = entry.get('delta_pct')
+    if isinstance(value, bool):
+        return None
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def format_mover_delta(entry: dict) -> str:
+    """``+1.2%`` for a profile-diff entry, or ``n/a`` when its delta is missing or not a number."""
+    value = mover_delta(entry)
+    return 'n/a' if value is None else f'{value:+.1f}%'

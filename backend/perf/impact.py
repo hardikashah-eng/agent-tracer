@@ -139,7 +139,7 @@ def score_edits(edits: list, manifest: dict, profile: dict | None = None, calibr
         for task in tasks_for(e.path, manifest):
             entry = per_task.setdefault(task['name'], {
                 'task': task['name'], 'paths': [], 'flags': [], 'edit_scores': [], 'hotness': None,
-                'headroom': headroom(task, profile), 'scenarios': list(task['scenarios']), 'seqs': []})
+                'headroom': headroom(task, profile, manifest['higher_is_better']), 'scenarios': list(task['scenarios']), 'seqs': []})
             entry['paths'].append(e.path)
             entry['seqs'].append(e.seq)
             changed = set(functions_by_path.get(e.path, set()))

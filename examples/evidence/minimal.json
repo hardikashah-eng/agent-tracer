@@ -1,0 +1,12 @@
+{
+  "format": "agent-tracer/evidence-pack",
+  "schema_version": "0.1",
+  "pack_id": "ep-2026-12-21-minimal",
+  "created_at": "2026-12-21T09:30:00Z",
+  "generator": {"name": "agent-tracer", "version": "2.0.0.dev0"},
+  "change": {
+    "repository": "github.com/example/brake-controller",
+    "head_commit": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+  },
+  "agent": {"name": "claude-code"}
+}

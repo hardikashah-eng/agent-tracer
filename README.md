@@ -360,6 +360,21 @@ requirement. See
 [Requirements cross-check](docs/ISO26262_RULE_PACK.md#requirements-cross-check) and
 [Pre-edit gate](docs/ISO26262_RULE_PACK.md#pre-edit-gate).
 
+### Evidence Pack (schema v0)
+
+One JSON record per AI-assisted change: the commits and PR, the agent and its configuration,
+prompts, tool calls and edits in order, verification and reviews, requirement trace links,
+check results, and a content digest. The schema is pinned by SHA-256 and validates offline
+with no extra dependency. Each field has a proposed mapping to an ISO 26262-8 work product;
+the pack is evidence for an assessor, not a certificate.
+
+```bash
+agent-tracer evidence validate examples/evidence/full.json   # or python -m backend.evidence validate ...
+agent-tracer evidence digest pack.json -o sealed.json        # fill integrity.content_sha256
+```
+
+See [docs/evidence-pack.md](docs/evidence-pack.md).
+
 ## v1.4 — HIL performance gates (PERF rule pack)
 
 Checks that an agent's change still fits the hardware it runs on. While the

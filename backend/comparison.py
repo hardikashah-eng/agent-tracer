@@ -1,4 +1,5 @@
 """Align by explicit step identity, falling back to kind/name occurrence."""
+import json
 from collections import defaultdict
 from difflib import SequenceMatcher
 from itertools import zip_longest
@@ -14,6 +15,20 @@ def normalize(value):
     return value
 
 
+def step_key(value):
+    """Return a hashable alignment key for a ``step_id`` or event name.
+
+    Hashable values (str, int, None, ...) are returned unchanged so existing keys keep their
+    exact type. Unhashable ones (dict, list, set) become canonical JSON, so equal values align
+    regardless of dict key order.
+    """
+    try:
+        hash(value)
+    except TypeError:
+        return json.dumps(value, sort_keys=True, default=str, ensure_ascii=False)
+    return value
+
+
 def compare(left, right):
     def indexed(events):
         counts = defaultdict(int)
@@ -21,7 +36,7 @@ def compare(left, right):
         for e in events:
             if e['kind'].startswith('debug.'):
                 continue
-            identity = (e['kind'], e['payload'].get('step_id') or e['name'])
+            identity = (e['kind'], step_key(e['payload'].get('step_id') or e['name']))
             counts[identity] += 1
             result[(*identity, counts[identity])] = e
         return result

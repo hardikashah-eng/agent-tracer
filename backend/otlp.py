@@ -111,13 +111,36 @@ def _classify(attrs):
     return None, None, None
 
 
+def _service(resource):
+    """Return the resource's `service.name`, or None; a malformed resource is ignored, not rejected."""
+    attrs = resource.get('resource')
+    attrs = attrs.get('attributes') if isinstance(attrs, dict) else None
+    if not isinstance(attrs, list) or any(not isinstance(x, dict) for x in attrs):
+        return None
+    return _text(_attributes({'attributes': attrs}), 'service.name')
+
+
 def parse_otlp(document):
     """Return separate, ordered timeline records per trace, keyed by span identity."""
+    traces, _ = parse_otlp_traces(document)
+    if not traces:
+        raise ValueError('No supported GenAI or OpenInference spans')
+    return [trace['events'] for trace in traces]
+
+
+def parse_otlp_traces(document):
+    """Parse a batch like parse_otlp, but keep each trace's ID and service and accept batches with nothing to import.
+
+    Returns (traces, skipped_spans): each trace is {'trace_id', 'service', 'events'}; skipped_spans counts the
+    spans of traces that held no GenAI or OpenInference span, so nothing of them was stored.
+    """
     if not isinstance(document, dict):
         raise ValueError('Expected an OTLP/JSON object')
     groups = {}
+    services = {}
     total = 0
     for resource in _objects(document.get('resourceSpans')):
+        service = _service(resource)
         for scope in _objects(resource.get('scopeSpans', [])):
             for span in _objects(scope.get('spans', [])):
                 total += 1
@@ -126,6 +149,8 @@ def parse_otlp(document):
                 tid, sid = _id(span, 'traceId', 32), _id(span, 'spanId', 16)
                 parent = _id(span, 'parentSpanId', 16, required=False)
                 group = groups.setdefault(tid, {})
+                if service and tid not in services:
+                    services[tid] = service
                 if sid in group:
                     raise ValueError('Duplicate span ID')
                 attrs = _attributes(span)
@@ -137,7 +162,8 @@ def parse_otlp(document):
                 group[sid] = (parent, kind, name, span, attrs, convention)
 
     results = []
-    for group in groups.values():
+    skipped = 0
+    for tid, group in groups.items():
         visited = set()
         for sid in group:
             chain = set()
@@ -178,7 +204,7 @@ def parse_otlp(document):
             events = [dict(seq=i, ts=ts / 1e9, kind=kind, name=name, call_id=payload['call_id'],
                            parent_call_id=payload['parent_call_id'], payload=payload)
                       for i, (ts, _, kind, name, payload) in enumerate(ordered, 1)]
-            results.append(events)
-    if not results:
-        raise ValueError('No supported GenAI or OpenInference spans')
-    return results
+            results.append({'trace_id': tid, 'service': services.get(tid), 'events': events})
+        else:
+            skipped += len(group)
+    return results, skipped

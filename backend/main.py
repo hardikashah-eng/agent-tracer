@@ -20,6 +20,7 @@ from .causal import provenance, experiment
 from .comparison import compare
 from .otlp import MAX_BODY, parse_otlp
 from .otlp_export import session_to_otlp
+from . import otlp_receiver
 from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
@@ -126,6 +127,37 @@ def require_ingest_token(token):
     expected = os.environ.get('AGENT_TRACER_INGEST_TOKEN')
     if not expected or not token or not secrets.compare_digest(token, expected):
         raise HTTPException(401, 'Configure AGENT_TRACER_INGEST_TOKEN and supply X-Tracer-Token')
+
+@app.post('/v1/traces')
+async def receive_otlp_traces(request: Request, x_tracer_token: str | None = Header(default=None),
+                              authorization: str | None = Header(default=None)):
+    """Standard OTLP/HTTP trace receiver: point an OpenTelemetry exporter's endpoint at this server."""
+    require_ingest_token(x_tracer_token or otlp_receiver.bearer_token(authorization))
+    fmt = otlp_receiver.media_format(request.headers.get('content-type'))
+
+    def error(status, code, message):
+        content, media = otlp_receiver.error_body(fmt, code, message)
+        return Response(content=content, status_code=status, media_type=media)
+
+    if fmt is None:
+        return error(415, otlp_receiver.UNIMPLEMENTED, 'Send application/json or application/x-protobuf')
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > MAX_BODY:
+            return error(413, otlp_receiver.RESOURCE_EXHAUSTED, 'OTLP batch too large')
+        body.extend(chunk)
+    try:
+        traces, skipped = otlp_receiver.read_batch(body, fmt, request.headers.get('content-encoding'))
+    except otlp_receiver.Unsupported:
+        return error(415, otlp_receiver.UNIMPLEMENTED, 'Send identity or gzip Content-Encoding')
+    except otlp_receiver.TooLarge:
+        return error(413, otlp_receiver.RESOURCE_EXHAUSTED, 'OTLP batch too large')
+    except ValueError:
+        # 400 tells exporters not to retry; the batch is never echoed, it may hold secrets.
+        return error(400, otlp_receiver.INVALID_ARGUMENT, 'Invalid or unsupported OTLP trace batch')
+    tracer.import_traces(traces)
+    content, media = otlp_receiver.success_body(fmt, skipped)
+    return Response(content=content, media_type=media)
 
 @app.post('/api/external/sessions/{sid}/events')
 async def ingest_event(sid: str, req: IngestRequest, x_tracer_token: str | None = Header(default=None)):

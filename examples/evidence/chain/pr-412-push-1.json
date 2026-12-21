@@ -1,0 +1,327 @@
+{
+  "format": "agent-tracer/evidence-pack",
+  "schema_version": "0.1",
+  "schema_sha256": "f00331d7109956789a37ef15a982ac54588619acc63f61f79fd150bc86f6c4ac",
+  "pack_id": "ep-2026-12-21-brake-clamp",
+  "created_at": "2026-12-21T10:15:42.120Z",
+  "generator": {
+    "name": "agent-tracer",
+    "version": "2.0.0.dev0"
+  },
+  "change": {
+    "repository": "github.com/example/brake-controller",
+    "base_commit": "9a8b7c6d5e4f30211203f4e5d6c7b8a9f0e1d2c3",
+    "head_commit": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+    "branch": "agent/clamp-brake-torque",
+    "title": "Clamp requested brake torque to the actuator limit",
+    "commits": [
+      {
+        "sha": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+        "message": "Clamp brake torque request to actuator limit\n\nImplements SWR-101.",
+        "author": "claude-code (started by a.engineer)",
+        "authored_at": "2026-12-21T10:02:11Z",
+        "requirement_ids": [
+          "SWR-101"
+        ]
+      }
+    ],
+    "pull_request": {
+      "number": 412,
+      "url": "https://github.com/example/brake-controller/pull/412",
+      "title": "SWR-101: clamp brake torque",
+      "state": "open",
+      "requirement_ids": [
+        "SWR-101"
+      ]
+    },
+    "files": [
+      {
+        "path": "src/brake/torque.c",
+        "change_type": "modified",
+        "lines_added": 6,
+        "lines_removed": 1,
+        "is_test": false,
+        "safety_relevant": true,
+        "asil": "B",
+        "component": "brake_ctrl"
+      },
+      {
+        "path": "tests/brake/test_torque.c",
+        "change_type": "modified",
+        "lines_added": 14,
+        "lines_removed": 0,
+        "is_test": true,
+        "safety_relevant": true,
+        "asil": "B",
+        "component": "brake_ctrl"
+      }
+    ]
+  },
+  "agent": {
+    "name": "claude-code",
+    "version": "2.1.0",
+    "model": "claude-opus-5-5",
+    "provider": "anthropic",
+    "harness": "claude-code-cli",
+    "initiator": "a.engineer",
+    "configuration_sha256": "4d1c6e2f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
+  },
+  "sessions": [
+    {
+      "session_id": "cc-7f3a",
+      "source": "claude-code-hooks",
+      "started_at": "2026-12-21T09:48:03Z",
+      "ended_at": "2026-12-21T10:05:40Z",
+      "trace_sha256": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334455667788990aabbccddeeff"
+    }
+  ],
+  "trajectory": {
+    "recorder": {
+      "name": "agent-tracer claude-code hooks",
+      "version": "0.1",
+      "mode": "hooks"
+    },
+    "complete": true,
+    "prompts": [
+      {
+        "seq": 0,
+        "at": "2026-12-21T09:48:03Z",
+        "role": "user",
+        "sha256": "0b7a3f1e2d4c5b6a79880716253443526170f8e9d0c1b2a3948576a5b4c3d2e1",
+        "redacted": true
+      }
+    ],
+    "tool_calls": [
+      {
+        "seq": 1,
+        "tool": "Read",
+        "call_id": "toolu_01",
+        "status": "ok",
+        "summary": "read src/brake/torque.c"
+      },
+      {
+        "seq": 2,
+        "tool": "Edit",
+        "call_id": "toolu_02",
+        "status": "ok"
+      },
+      {
+        "seq": 3,
+        "tool": "Edit",
+        "call_id": "toolu_03",
+        "status": "ok"
+      },
+      {
+        "seq": 4,
+        "tool": "Bash",
+        "call_id": "toolu_04",
+        "status": "ok",
+        "summary": "make test"
+      },
+      {
+        "seq": 5,
+        "tool": "Bash",
+        "call_id": "toolu_05",
+        "status": "ok",
+        "summary": "cppcheck src/brake"
+      }
+    ],
+    "edits": [
+      {
+        "seq": 2,
+        "path": "src/brake/torque.c",
+        "operation": "modify",
+        "tool": "Edit",
+        "call_id": "toolu_02",
+        "diff_sha256": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b",
+        "lines_added": 6,
+        "lines_removed": 1,
+        "is_test": false,
+        "requirement_ids": [
+          "SWR-101"
+        ]
+      },
+      {
+        "seq": 3,
+        "path": "tests/brake/test_torque.c",
+        "operation": "modify",
+        "tool": "Edit",
+        "call_id": "toolu_03",
+        "diff_sha256": "6f7a8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c",
+        "lines_added": 14,
+        "lines_removed": 0,
+        "is_test": true,
+        "requirement_ids": [
+          "SWR-101"
+        ]
+      }
+    ]
+  },
+  "verification": [
+    {
+      "id": "unit-1",
+      "seq": 4,
+      "type": "unit_test",
+      "passed": true,
+      "source": "recorded",
+      "tool": "unity",
+      "tool_version": "2.6.0",
+      "qualified": true,
+      "command": "make test",
+      "started_at": "2026-12-21T10:03:00Z",
+      "finished_at": "2026-12-21T10:03:41Z",
+      "counts": {
+        "total": 38,
+        "passed": 38,
+        "failed": 0,
+        "skipped": 0,
+        "errors": 0
+      },
+      "coverage": {
+        "statement": 1.0,
+        "branch": 1.0
+      },
+      "tests": [
+        "tests/brake/test_torque.c"
+      ]
+    },
+    {
+      "id": "sa-1",
+      "seq": 5,
+      "type": "static_analysis",
+      "passed": true,
+      "source": "recorded",
+      "tool": "cppcheck",
+      "tool_version": "2.16",
+      "qualified": true,
+      "command": "cppcheck src/brake"
+    },
+    {
+      "id": "ci-1",
+      "type": "unit_test",
+      "passed": true,
+      "source": "ci",
+      "tool": "unity",
+      "commit": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+      "report_uri": "https://ci.example.com/brake-controller/runs/8812"
+    }
+  ],
+  "reviews": [
+    {
+      "reviewer": "b.reviewer",
+      "role": "safety engineer",
+      "independent": true,
+      "decision": "approved",
+      "at": "2026-12-21T11:20:00Z",
+      "commit": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d",
+      "uri": "https://github.com/example/brake-controller/pull/412#pullrequestreview-1"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SWR-101",
+      "title": "Brake torque request shall not exceed the actuator limit",
+      "status": "Approved",
+      "asil": "B",
+      "source": "jira",
+      "baseline_sha256": "7a8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d"
+    }
+  ],
+  "trace_links": [
+    {
+      "requirement_id": "SWR-101",
+      "target": {
+        "kind": "commit",
+        "ref": "3f2b9c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
+      },
+      "found_in": "commit_message",
+      "method": "explicit"
+    },
+    {
+      "requirement_id": "SWR-101",
+      "target": {
+        "kind": "pull_request",
+        "ref": "412"
+      },
+      "found_in": "pr_title",
+      "method": "explicit"
+    },
+    {
+      "requirement_id": "SWR-101",
+      "target": {
+        "kind": "test",
+        "ref": "tests/brake/test_torque.c"
+      },
+      "found_in": "test_tag",
+      "method": "explicit"
+    }
+  ],
+  "checks": [
+    {
+      "id": "TRACE",
+      "name": "Requirement traceability",
+      "status": "pass",
+      "engine": "example-checker",
+      "engine_version": "0.0.1",
+      "summary": "Every safety-relevant edit cites an approved requirement."
+    },
+    {
+      "id": "VERIF-AFTER-EDIT",
+      "name": "Verification after the last edit",
+      "status": "pass",
+      "engine": "example-checker",
+      "engine_version": "0.0.1",
+      "findings": [
+        {
+          "severity": "info",
+          "message": "Unit tests and static analysis ran after edit seq 3.",
+          "evidence_seqs": [
+            3,
+            4,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-TAMPER",
+      "name": "Test tampering",
+      "status": "pass",
+      "engine": "example-checker",
+      "engine_version": "0.0.1"
+    }
+  ],
+  "safety_context": {
+    "asil": "B",
+    "components": [
+      "brake_ctrl"
+    ],
+    "safety_manifest_sha256": "8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e",
+    "requirements_baseline_sha256": "7a8b9c0d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9a0b1c2d",
+    "tool_confidence": {
+      "tool_impact": "TI2",
+      "tool_error_detection": "TD1",
+      "tool_confidence_level": "TCL1",
+      "basis": "Qualified tests and static analysis ran after the agent's last edit.",
+      "assessed_by": "proposed by agent-tracer; assessor sign-off pending"
+    }
+  },
+  "limitations": [
+    "Example data. Hashes, names and URLs are illustrative.",
+    "Only what the recorder captured is listed; uninstrumented edits are invisible."
+  ],
+  "x-example-note": "Producer extensions use keys that start with x-.",
+  "integrity": {
+    "canonicalization": "agent-tracer-c14n-v0",
+    "content_sha256": "bbcd96c30bcd1812ddfbffd14a976e6501fcd46be315e9754279a839f0936671",
+    "previous_pack_sha256": null,
+    "signatures": [
+      {
+        "key_id": "ed25519:8519f68ff7e0f2ff55acb3b7dc7b11a4",
+        "algorithm": "ed25519",
+        "signed_at": "2026-12-21T15:00:00Z",
+        "value": "v16Nh-krWP6oMMg0mNJTBn8Y5VynTBPUc6pfJNU99DC_K83UXjbjJt7Lup6qLLSlynm4UARHXZJMpjarbwGBCw"
+      }
+    ]
+  }
+}

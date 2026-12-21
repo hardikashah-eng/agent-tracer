@@ -171,16 +171,46 @@ def _later_output(trace: SessionTrace, call, limit: int) -> str:
 
 
 def _select_tool_calls(traces: list[SessionTrace], limit: int) -> list:
-    """Prioritise failures, then the first call of each tool per session, round-robin across sessions."""
+    """Prioritise failures, then the first call of each tool per session, round-robin across sessions.
+
+    Each pass takes one pick from every session in turn, so a small ``limit`` samples many sessions
+    instead of exhausting the first few.
+    """
     picked, seen = [], set()
     for want_fail in (True, False):
+        queues = []
         for t in traces:
+            queue = []
             for c in t.tool_calls:
                 key = (t.id, c.name)
                 if (not c.ok) == want_fail and key not in seen:
                     seen.add(key)
-                    picked.append((t, c))
+                    queue.append((t, c))
+            queues.append(queue)
+        for i in range(max((len(q) for q in queues), default=0)):
+            picked.extend(q[i] for q in queues if i < len(q))
     return picked[:limit]
+
+
+_TRUE_WORDS = {'true', 'yes', 'y', '1'}
+_FALSE_WORDS = {'false', 'no', 'n', '0'}
+
+
+def _as_bool(value: Any, default: bool) -> bool:
+    """Read a judge's boolean; JSON-ish strings such as "false" must not count as true."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        word = value.strip().lower()
+        if word in _TRUE_WORDS:
+            return True
+        if word in _FALSE_WORDS:
+            return False
+    raise ValueError(f'Judge returned a non-boolean value: {value!r}'[:200])
 
 
 def run_judge(judge, traces: list[SessionTrace], catalog: dict | None = None, options: JudgeOptions | None = None,
@@ -209,7 +239,7 @@ def run_judge(judge, traces: list[SessionTrace], catalog: dict | None = None, op
                   f'Respond with JSON: {TOOL_SELECTION_SCHEMA}')
         try:
             verdict = ask(prompt)
-            verdict = {'appropriate': bool(verdict.get('appropriate', True)), 'better_tool': verdict.get('better_tool') or None,
+            verdict = {'appropriate': _as_bool(verdict.get('appropriate'), True), 'better_tool': verdict.get('better_tool') or None,
                        'reason': str(verdict.get('reason', ''))[:400], 'confidence': float(verdict.get('confidence', 0.5))}
             call.judgement = {**(call.judgement or {}), 'tool_selection': verdict}
             run.tool_selection.append({'session_id': trace.id, 'seq': call.seq, 'tool': call.name, **verdict})

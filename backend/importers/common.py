@@ -1,8 +1,9 @@
 """Shared helpers for turning local coding-agent logs into agent-tracer events."""
 import json
 import math
+import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 PREVIEW_CHARS = 2000
 ARGUMENT_CHARS = 4000
@@ -10,13 +11,31 @@ MAX_LINE_BYTES = 8 * 1024 * 1024
 MAX_LINES = 200_000
 
 
+_FRACTION = re.compile(r'(:\d{2})[.,](\d+)')
+_COMPACT_OFFSET = re.compile(r'(\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)([+-]\d{2})(\d{2})$')
+
+
 def parse_ts(value):
-    """ISO 8601 (with or without Z) to epoch seconds; None when missing or invalid."""
-    if not isinstance(value, str) or not value:
+    """ISO 8601 to epoch seconds; None when missing or invalid.
+
+    A timestamp with no offset is read as UTC, never as the importing machine's local time, so
+    the same log gives the same times on every machine. ``Z``/``z``, ``±hhmm`` offsets and any
+    number of fractional digits (cut to microseconds) are normalised first, so Python 3.10 and
+    3.11+ read the same strings the same way.
+    """
+    if not isinstance(value, str) or not value.strip():
         return None
+    text = value.strip()
+    if text[-1] in 'Zz':
+        text = text[:-1] + '+00:00'
+    text = _FRACTION.sub(lambda m: f'{m.group(1)}.{m.group(2)[:6].ljust(6, "0")}', text, count=1)
+    text = _COMPACT_OFFSET.sub(r'\1\2:\3', text)
     try:
-        ts = datetime.fromisoformat(value[:-1] + '+00:00' if value.endswith('Z') else value).timestamp()
-    except ValueError:
+        moment = datetime.fromisoformat(text)
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        ts = moment.timestamp()
+    except (ValueError, OverflowError):
         return None
     return ts if math.isfinite(ts) else None
 

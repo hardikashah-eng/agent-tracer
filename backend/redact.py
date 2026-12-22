@@ -49,6 +49,12 @@ SECRET_FIELDS = {
     'private_key', 'x-tracer-token', 'cookie', 'set-cookie', 'aws_secret_access_key', 'aws_session_token',
 }
 SECRET_FIELD_SUFFIXES = ('_secret', '_password', '_api_key', '_apikey', '_private_key', '_access_token')
+# Names compared with `_` read as `-`, so `set_cookie` and `x_api_key` match like their header spellings.
+_DASHED_SECRET_FIELDS = frozenset(name.replace('_', '-') for name in SECRET_FIELDS)
+
+
+def _is_secret_name(name):
+    return name.replace('_', '-') in _DASHED_SECRET_FIELDS or name.replace('-', '_').endswith(SECRET_FIELD_SUFFIXES)
 
 
 def configured_mode(env=None):
@@ -108,7 +114,9 @@ def is_secret_field(key):
     if not isinstance(key, str):
         return False
     k = key.strip().lower()
-    return k in SECRET_FIELDS or k.endswith(SECRET_FIELD_SUFFIXES)
+    # OpenTelemetry flattens headers and RPC metadata into dotted attribute names
+    # (`http.request.header.cookie`, `rpc.grpc.request.metadata.authorization`): check the last segment too.
+    return _is_secret_name(k) or _is_secret_name(k.rsplit('.', 1)[-1].strip())
 
 
 def redact_value(value, mode='secrets', _depth=0):

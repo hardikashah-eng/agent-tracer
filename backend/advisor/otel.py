@@ -45,6 +45,19 @@ def iter_spans(export: dict):
             yield from ss.get('spans', [])
 
 
+def _emit(keyed: list, start: float, end: float, before: dict, after: dict) -> None:
+    """Queue a span's start and end events with keys that order ties at the same timestamp.
+
+    At one instant, spans that started earlier end first (rank 0), then spans start (rank 1), then
+    zero-length spans end (rank 2), so a call that starts exactly when another ends is not placed inside it.
+    Among starts the longer span opens first; among ends the later-started span closes first; arrival
+    order breaks any remaining tie.
+    """
+    n = len(keyed)
+    keyed.append(((start, 1, -end, n), before))
+    keyed.append(((end, 0 if end > start else 2, -start, n), after))
+
+
 def spans_to_sessions(export: dict) -> list[dict]:
     """Group spans by trace (or gen_ai.conversation.id) and emit before/after events per span."""
     sessions: dict[str, list] = {}
@@ -74,10 +87,10 @@ def spans_to_sessions(export: dict) -> list[dict]:
             if failed:
                 after['error'] = a.get('error.type') or span.get('status', {}).get('message') or 'error'
                 after['error_type'] = a.get('error.type')
-            events = sessions.setdefault(sid, [])
             cid = span.get('spanId')
-            events.append({'ts': start, 'kind': 'tool.before', 'name': tool, 'call_id': cid, 'payload': before})
-            events.append({'ts': end, 'kind': 'tool.error' if failed else 'tool.after', 'name': tool, 'call_id': cid, 'payload': after})
+            _emit(sessions.setdefault(sid, []), start, end,
+                  {'ts': start, 'kind': 'tool.before', 'name': tool, 'call_id': cid, 'payload': before},
+                  {'ts': end, 'kind': 'tool.error' if failed else 'tool.after', 'name': tool, 'call_id': cid, 'payload': after})
         elif (op in ('chat', 'text_completion', 'generate_content') or a.get('gen_ai.usage.input_tokens') is not None
               or oi_kind == 'LLM'):
             model = (a.get('gen_ai.request.model') or a.get('gen_ai.response.model') or a.get('llm.model_name')
@@ -87,15 +100,16 @@ def spans_to_sessions(export: dict) -> list[dict]:
                      'cache_read_input_tokens': _first(a, 'gen_ai.usage.cache_read.input_tokens',
                                                        'gen_ai.usage.cache_read_input_tokens',
                                                        'llm.token_count.prompt_details.cache_read')}
-            events = sessions.setdefault(sid, [])
             cid = span.get('spanId')
-            events.append({'ts': start, 'kind': 'llm.before', 'name': model, 'call_id': cid, 'payload': {}})
-            events.append({'ts': end, 'kind': 'llm.after', 'name': model, 'call_id': cid,
-                           'payload': {'usage': usage, 'duration_ms': (end - start) * 1000,
-                                       'output': _maybe_json(a.get('gen_ai.output.messages', a.get('output.value')))}})
+            _emit(sessions.setdefault(sid, []), start, end,
+                  {'ts': start, 'kind': 'llm.before', 'name': model, 'call_id': cid, 'payload': {}},
+                  {'ts': end, 'kind': 'llm.after', 'name': model, 'call_id': cid,
+                   'payload': {'usage': usage, 'duration_ms': (end - start) * 1000,
+                               'output': _maybe_json(a.get('gen_ai.output.messages', a.get('output.value')))}})
     result = []
-    for sid, events in sessions.items():
-        events.sort(key=lambda e: (e['ts'], 0 if e['kind'].endswith('before') else 1))
+    for sid, keyed in sessions.items():
+        keyed.sort(key=lambda item: item[0])
+        events = [e for _, e in keyed]
         for i, e in enumerate(events, 1):
             e['seq'] = i
         result.append({'id': sid, 'events': events, 'metadata': {'source': 'otel'}})

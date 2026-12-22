@@ -3,8 +3,10 @@ import math
 
 
 def summarize(pairs):
-    if not 2 <= len(pairs) <= 1000:
+    if not isinstance(pairs, (list, tuple)) or not 2 <= len(pairs) <= 1000:
         raise ValueError('Supply 2–1000 independently executed paired trials')
+    if any(not isinstance(p, dict) for p in pairs):
+        raise ValueError('Each trial must be an object with trial_id, baseline and variant')
     if any(type(p.get('baseline')) is not bool or type(p.get('variant')) is not bool for p in pairs):
         raise ValueError('Each trial requires boolean baseline and variant outcomes')
     ids = [p.get('trial_id') for p in pairs]

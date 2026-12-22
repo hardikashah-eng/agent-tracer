@@ -1,7 +1,8 @@
 """CLI and CI gate: python -m backend.perf [files...] [--db path] --manifest perf.json [--profile baseline.json]
     [--calibration ledger.json [--update-calibration]] [--format md|json] [--strict]
 
-Exit codes: 0 pass (or no runtime impact), 1 gate failed, 2 no sessions or bad input.
+Exit codes: 0 pass (or no runtime impact), 1 gate failed, 2 no sessions, bad input, or a report/ledger
+that could not be written (a failed gate still exits 1). Missing parent directories of -o are created.
 --update-calibration writes predicted-vs-measured outcomes back to the ledger.
 """
 from __future__ import annotations
@@ -46,14 +47,31 @@ def main(argv=None) -> int:
         return 2
     result = check_sessions(sessions, manifest, profile=profile, calibration=calibration, strict=args.strict)
     out = to_markdown(result) if args.format == 'md' else json.dumps(result, indent=2, default=str) + '\n'
+    code = 1 if result['verdict'] == 'fail' else 0
     if args.output:
-        Path(args.output).write_text(out, encoding='utf-8')
-        print(f"Wrote {args.format} report for {len(sessions)} session(s); verdict {result['verdict']} -> {args.output}")
+        if _write(Path(args.output), out, 'report'):
+            print(f"Wrote {args.format} report for {len(sessions)} session(s); verdict {result['verdict']} -> {args.output}")
+        else:
+            # The gate ran: keep its verdict visible, and never let a write error pass as a clean exit.
+            print(f"verdict {result['verdict']} (report not written)", file=sys.stderr)
+            code = code or 2
     else:
         sys.stdout.write(out)
     if args.update_calibration and result.get('calibration'):
-        cal_path.write_text(json.dumps(result['calibration'], indent=2) + '\n', encoding='utf-8')
-    return 1 if result['verdict'] == 'fail' else 0
+        if not _write(cal_path, json.dumps(result['calibration'], indent=2) + '\n', 'calibration ledger'):
+            code = code or 2
+    return code
+
+
+def _write(path: Path, text: str, what: str) -> bool:
+    """Write text, creating missing parent directories; report an OSError instead of raising it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    except OSError as exc:
+        print(f'error: cannot write {what} to {path}: {exc}', file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == '__main__':

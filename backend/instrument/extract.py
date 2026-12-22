@@ -194,6 +194,8 @@ class StreamState:
     def __init__(self, provider, capture):
         self.provider, self.capture = provider, capture
         self.usage, self.model, self.finish, self.calls, self.texts = None, None, None, [], []
+        self.raw_usage = {}  # Anthropic: raw counts, message_start then overridden by message_delta
+        self.choices = {}  # OpenAI chat: choice index -> {'finish', 'texts', 'calls'}
         self.final = None
         self.complete = True
         self.chunks = 0
@@ -205,50 +207,67 @@ class StreamState:
             if kind == 'message_start':
                 message = get(chunk, 'message')
                 self.model = get(message, 'model') or self.model
-                self.usage = normalize_usage('anthropic', get(message, 'usage'))
+                self._merge_anthropic_usage(get(message, 'usage'))
             elif kind == 'content_block_start' and get(get(chunk, 'content_block'), 'type') in ('tool_use', 'server_tool_use'):
                 self.calls.append(get(get(chunk, 'content_block'), 'name'))
             elif kind == 'content_block_delta' and self.capture:
                 self.texts.append(get(get(chunk, 'delta'), 'text'))
             elif kind == 'message_delta':
                 self.finish = get(get(chunk, 'delta'), 'stop_reason') or self.finish
-                out = _count(get(get(chunk, 'usage'), 'output_tokens'))
-                if out is not None:
-                    usage = self.usage or {'input_tokens': 0, 'cached_tokens': 0, 'cache_read_input_tokens': 0}
-                    usage['output_tokens'] = out
-                    usage['total_tokens'] = usage.get('input_tokens', 0) + out
-                    self.usage = usage
+                # message_delta usage is cumulative and may also carry input and cache counts
+                # (they grow when server tools run); a count it carries replaces message_start's.
+                self._merge_anthropic_usage(get(chunk, 'usage'))
             return
         if kind == 'response.completed':  # OpenAI Responses API stream
             self.final = get(chunk, 'response')
             return
         self.model = get(chunk, 'model') or self.model
         for choice in items(get(chunk, 'choices')):
+            # With n>1 the choices arrive interleaved; keep each apart and report the first (as non-streamed calls do).
+            index = get(choice, 'index')
+            state = self.choices.setdefault(index if type(index) is int else 0, {'finish': None, 'texts': [], 'calls': {}})
             delta = get(choice, 'delta')
-            self.finish = get(choice, 'finish_reason') or self.finish
+            state['finish'] = get(choice, 'finish_reason') or state['finish']
             for call in items(get(delta, 'tool_calls')):
+                # OpenAI sends the name only in a call's first delta; some compatible servers repeat it in every
+                # delta, so one call is the deltas sharing an index (or id), and its name is set once.
+                key = get(call, 'index')
+                key = ('index', key) if type(key) is int else ('id', get(call, 'id')) if get(call, 'id') else ('new', len(state['calls']))
                 name = get(get(call, 'function'), 'name')
-                if name:
-                    self.calls.append(name)
+                if name and not state['calls'].get(key):
+                    state['calls'][key] = name
+                else:
+                    state['calls'].setdefault(key, None)
             if self.capture:
-                self.texts.append(get(delta, 'content'))
+                state['texts'].append(get(delta, 'content'))
         if get(chunk, 'usage') is not None:
             self.usage = normalize_usage('openai', get(chunk, 'usage'))
 
+    def _merge_anthropic_usage(self, usage):
+        for key in ('input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens'):
+            if (value := _count(get(usage, key))) is not None:
+                self.raw_usage[key] = value
+        if self.raw_usage:
+            self.usage = normalize_usage('anthropic', self.raw_usage)
+
     def payload(self):
+        finish, calls, texts = self.finish, self.calls, self.texts
+        if self.choices:
+            first = self.choices[min(self.choices)]
+            finish, calls, texts = first['finish'] or finish, [*calls, *first['calls'].values()], [*texts, *first['texts']]
         if self.final is not None:
             payload = after_payload(self.provider, 'responses', self.final, self.capture)
         else:
             payload = {'provider': self.provider}
             if self.model:
                 payload['response_model'] = str(self.model)
-            if self.finish:
-                payload['finish_reason'] = self.finish
+            if finish:
+                payload['finish_reason'] = finish
             if self.usage:
                 payload['usage'] = self.usage
-            if calls := [str(c) for c in self.calls if c]:
+            if calls := [str(c) for c in calls if c]:
                 payload['tool_calls'] = calls
-            if self.capture and (text := ''.join(t for t in self.texts if isinstance(t, str))):
+            if self.capture and (text := ''.join(t for t in texts if isinstance(t, str))):
                 payload['text'] = _clip(text)
         payload.update(stream=True, stream_chunks=self.chunks, stream_complete=self.complete)
         return payload

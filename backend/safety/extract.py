@@ -183,12 +183,38 @@ def _exit_ok(payload: dict, result: Any, fallback: bool) -> bool:
     return fallback
 
 
+COVERAGE_ALIASES = {
+    'mc_dc': 'mcdc', 'mc/dc': 'mcdc', 'mc-dc': 'mcdc',
+    'decision': 'branch', 'decisions': 'branch', 'branches': 'branch',
+    'line': 'statement', 'lines': 'statement', 'statements': 'statement', 'stmt': 'statement',
+    'functions': 'function',
+}
+# Suffixes coverage tools put on the metric name: gcovr ``line_percent``, Cobertura ``line-rate``.
+COVERAGE_SUFFIX = re.compile(r'[_\- ]?(percent|pct|rate|coverage)$')
+
+
+def _number(value) -> float | None:
+    if isinstance(value, dict):  # istanbul/nyc json-summary: {"lines": {"pct": 87.5, ...}}
+        value = value.get('pct', value.get('percent'))
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def _coverage(raw) -> dict:
     out = {}
     for key, value in (raw or {}).items() if isinstance(raw, dict) else []:
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
-            name = {'mc_dc': 'mcdc', 'mc/dc': 'mcdc', 'decision': 'branch', 'line': 'statement'}.get(key.lower(), key.lower())
-            out[name] = value / 100.0 if value > 1 else float(value)
+        number = _number(value)
+        if number is None or not isinstance(key, str):
+            continue
+        name = key.strip().lower()
+        suffix = COVERAGE_SUFFIX.search(name)
+        base = name[:suffix.start()] if suffix and suffix.start() else name
+        if suffix and suffix.group(1) in ('percent', 'pct'):
+            fraction = number / 100.0
+        elif suffix and suffix.group(1) == 'rate':
+            fraction = number
+        else:
+            fraction = number / 100.0 if number > 1 else number
+        out[COVERAGE_ALIASES.get(base, base)] = fraction
     return out
 
 

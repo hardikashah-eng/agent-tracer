@@ -296,7 +296,14 @@ def sessions_usage(bodies: list[dict], prices: list[dict] | None = None) -> dict
 
 
 def _money(value):
-    return f'${value:,.4f}' if value else '-'
+    """Format a USD amount; a cost under $0.0001 keeps its digits instead of printing as $0.0000."""
+    if not value:
+        return '-'
+    if abs(value) >= 0.0001:
+        return f'${value:,.4f}'
+    if abs(value) >= 0.000001:
+        return f'${value:.6f}'
+    return '<$0.000001' if value > 0 else '>-$0.000001'
 
 
 def to_markdown(report: dict) -> str:

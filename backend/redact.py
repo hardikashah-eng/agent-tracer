@@ -111,6 +111,35 @@ def is_secret_field(key):
     return k in SECRET_FIELDS or k.endswith(SECRET_FIELD_SUFFIXES)
 
 
+def _mask_secret_field(value, mode, _depth=0):
+    """Return (value, count) with every string under a secret-named key masked.
+
+    A secret field may hold a list (Node's `set-cookie` header, multi-valued headers) or an object
+    (`{"password": {"current": ..., "previous": ...}}`); each string inside is masked, however deep.
+    Numbers, booleans, null and empty strings are kept, as for a plain secret field.
+    """
+    if _depth > 64:
+        return value, 0
+    if isinstance(value, str):
+        if value and not value.startswith('[REDACTED:'):
+            return REDACTED.format('field'), 1
+        return redact_text(value, mode)  # empty or already masked: only pattern-match what is left
+    if isinstance(value, dict):
+        out, count = {}, 0
+        for key, item in value.items():
+            out[key], n = _mask_secret_field(item, mode, _depth + 1)
+            count += n
+        return out, count
+    if isinstance(value, list):
+        out, count = [], 0
+        for item in value:
+            item, n = _mask_secret_field(item, mode, _depth + 1)
+            out.append(item)
+            count += n
+        return out, count
+    return value, 0
+
+
 def redact_value(value, mode='secrets', _depth=0):
     """Return (value, count) for any JSON-like value; containers are rebuilt, not mutated."""
     if mode == 'off':
@@ -122,9 +151,9 @@ def redact_value(value, mode='secrets', _depth=0):
     if isinstance(value, dict):
         out, count = {}, 0
         for key, item in value.items():
-            if is_secret_field(key) and isinstance(item, str) and item and not item.startswith('[REDACTED:'):
-                out[key] = REDACTED.format('field')
-                count += 1
+            if is_secret_field(key) and isinstance(item, (str, dict, list)):
+                out[key], n = _mask_secret_field(item, mode, _depth + 1)
+                count += n
                 continue
             out[key], n = redact_value(item, mode, _depth + 1)
             count += n

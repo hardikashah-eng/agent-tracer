@@ -196,6 +196,7 @@ def build_trace(session_id: str, events: list, *, catalog: dict | None = None, s
                     output=p.get('output', p.get('response', p.get('decision', p.get('text')))),
                     snapshot=snapshot, start_ts=before.get('ts') if isinstance(before.get('ts'), (int, float)) else None))
                 llm_done += 1
+    _count_parent_turns(trace, events)
     stamps = [e['ts'] for e in events if isinstance(e.get('ts'), (int, float))]
     if len(stamps) >= 2:
         trace.wall_ms = (max(stamps) - min(stamps)) * 1000
@@ -209,6 +210,37 @@ def build_trace(session_id: str, events: list, *, catalog: dict | None = None, s
     if not trace.goal:
         trace.goal = (metadata or {}).get('task')
     return trace
+
+
+def _event_id(event: dict | None, key: str) -> str | None:
+    if not isinstance(event, dict):
+        return None
+    payload = event.get('payload') if isinstance(event.get('payload'), dict) else {}
+    value = event.get(key) or payload.get(key)
+    return value if isinstance(value, (str, int)) and not isinstance(value, bool) else None
+
+
+def _count_parent_turns(trace: SessionTrace, events: list) -> None:
+    """A tool call that names the model call which requested it runs after that call.
+
+    Logs may write a tool's start before its model call ends: Claude Code writes one line per
+    content block, so in a response with several tool_use blocks every block but the last is
+    logged before the response's last line, and Codex logs function calls before the response's
+    token_count. Counting completed model calls in event order then splits one response's
+    parallel calls across "model turns". ``llm_turn`` counts the requesting call as completed.
+    """
+    starts = {e.get('seq'): e for e in events if e.get('kind') in ('llm.before', 'tool.before')}
+    done_at = {}
+    for index, call in enumerate(trace.llm_calls, 1):
+        cid = _event_id(starts.get(call.seq), 'call_id')
+        if cid is not None:
+            done_at.setdefault(cid, index)
+    if not done_at:
+        return
+    for tool in trace.tool_calls:
+        parent = _event_id(starts.get(tool.seq), 'parent_call_id')
+        if parent in done_at:
+            tool.llm_turn = max(tool.llm_turn, done_at[parent])
 
 
 def load_sessions(obj: Any) -> list[dict]:

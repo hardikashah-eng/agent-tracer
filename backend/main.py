@@ -105,7 +105,7 @@ def get_session(sid):
     return s
 
 def snapshot(s):
-    return {'id': s.id, 'status': s.status, 'paused': s.paused, 'events': s.events, 'breakpoints': s.breakpoints, 'state': s.state, 'metadata': s.metadata, 'restored': s.restored}
+    return {'id': s.id, 'status': s.status, 'paused': s.paused, 'events': s.events, 'breakpoints': s.breakpoints, 'state': tracer.redacted_state(s), 'metadata': s.metadata, 'restored': s.restored}
 
 @app.post('/api/sessions')
 async def create(req: StartRequest):

@@ -136,7 +136,7 @@ def headline(row: dict) -> str:
 def _matches(row, needle):
     hay = ' '.join(str(x) for x in (row['id'], row['goal'], json.dumps(row['metadata'], default=str),
                                      ' '.join(row['models']), ' '.join(map(str, row['top_tools'])),
-                                     (row['first_error'] or {}).get('message'))).lower()
+                                     (row['first_error'] or {}).get('message')) if x is not None).lower()
     return needle.lower() in hay
 
 

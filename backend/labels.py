@@ -72,9 +72,61 @@ def resolve_target(events, seq=None, call_id=None) -> dict:
         if not related:
             raise LookupError(f'No call {call_id} in this session')
         first = related[0]
+        # Call ids are only unique among open calls, so this pins the label to the first call with
+        # the id: its family (kind) and start seq. export_rows reads that one call back, see call_events.
         return {'type': 'call', 'seq': first.get('seq'), 'call_id': call_id,
                 'kind': str(first.get('kind', '')).split('.')[0], 'name': first.get('name')}
     return {'type': 'session', 'seq': None, 'call_id': None, 'kind': None, 'name': None}
+
+
+def _family(event) -> str:
+    return str(event.get('kind', '')).split('.')[0]
+
+
+CALL_FAMILIES = ('llm', 'tool')
+COMPLETIONS = ('after', 'error', 'failed', 'incomplete')
+
+
+def call_events(events, family, call_id, seq=None) -> list[dict]:
+    """The events of one call: one occurrence of (family, call_id), not every event with that id.
+
+    Call ids are only unique among open calls, and an llm call and a tool call can share one, so
+    events are grouped per family and split into occurrences the way ``otlp_export._pair`` pairs
+    them: a new start, or a completion after the previous one, begins the next occurrence. Events of
+    other families that carry the id join the occurrence whose seq range holds them. Returns the
+    occurrence holding ``seq`` when given (or an empty list if none does), else the first one.
+    """
+    if family not in CALL_FAMILIES:
+        return [e for e in events if e.get('call_id') == call_id]
+    occurrences, current, started, ended = [], None, False, False
+    for e in events:
+        if e.get('call_id') != call_id or _family(e) != family:
+            continue
+        suffix = str(e.get('kind', '')).partition('.')[2]
+        if current is None or (suffix == 'before' and (started or ended)) or (suffix in COMPLETIONS and ended):
+            current, started, ended = [], False, False
+            occurrences.append(current)
+        current.append(e)
+        started = started or suffix == 'before'
+        ended = ended or suffix in COMPLETIONS
+    if not occurrences:
+        return []
+    if seq is None:
+        chosen = occurrences[0]
+    else:
+        chosen = next((occ for occ in occurrences if any(e.get('seq') == seq for e in occ)), None)
+        if chosen is None:
+            return []
+    members = {id(e) for e in chosen}
+    seqs = [e['seq'] for e in chosen if isinstance(e.get('seq'), (int, float))]
+    low, high = (min(seqs), max(seqs)) if seqs else (None, None)
+
+    def belongs(e):
+        if id(e) in members:
+            return True
+        return (low is not None and e.get('call_id') == call_id and _family(e) not in CALL_FAMILIES
+                and isinstance(e.get('seq'), (int, float)) and low <= e['seq'] <= high)
+    return [e for e in events if belongs(e)]
 
 
 def make_label(session_id, events, body: dict, now=None) -> dict:
@@ -167,7 +219,7 @@ def export_rows(labels: list[dict], sessions: dict[str, dict]) -> list[dict]:
         events = (body or {}).get('events') or []
         target = lab['target']
         if target['type'] == 'call':
-            related = [e for e in events if e.get('call_id') == target['call_id']]
+            related = call_events(events, target.get('kind'), target['call_id'], target.get('seq'))
         elif target['type'] == 'event':
             related = [e for e in events if e.get('seq') == target['seq']]
         else:

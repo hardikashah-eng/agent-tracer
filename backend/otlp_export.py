@@ -271,6 +271,11 @@ def main(argv=None) -> int:
     db = args.db or _default_db()
     if not db:
         parser.error('no trace database: pass --db or set AGENT_TRACER_DB')
+    from .trace_db import require_trace_db
+    try:
+        require_trace_db(db)
+    except ValueError as exc:
+        parser.error(str(exc))
     from .storage import SQLiteStore
     store = SQLiteStore(db)
     try:

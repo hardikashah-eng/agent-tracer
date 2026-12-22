@@ -369,6 +369,12 @@ def main(argv=None) -> int:
     db = args.db or (None if args.inputs else _default_db())
     if not args.inputs and not db:
         parser.error('provide session files or --db')
+    if db:
+        from .trace_db import require_trace_db
+        try:
+            require_trace_db(db)
+        except ValueError as exc:
+            parser.error(str(exc))
     try:
         prices = load_prices(args.prices) if args.prices else configured_prices()
     except ValueError as exc:

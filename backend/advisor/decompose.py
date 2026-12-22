@@ -82,6 +82,7 @@ def decompose(trace: SessionTrace, catalog: dict | None = None) -> dict:
     tool_result_totals = defaultdict(float)
     def_totals = defaultdict(float)
     reported_input = cached = 0
+    cache_reported = False
     for i, call in enumerate(trace.llm_calls):
         cats, by_tool, by_server, prefix = _snapshot_composition(call.snapshot, catalog)
         estimated_total = sum(cats.values())
@@ -116,6 +117,8 @@ def decompose(trace: SessionTrace, catalog: dict | None = None) -> dict:
             def_totals[k] += v
         reported_input += call.input_tokens or 0
         cached += call.cached_tokens or 0
+        # cached_tokens is None when the provider never reported cache use; 0 is a real "nothing was cached".
+        cache_reported = cache_reported or call.cached_tokens is not None
     total_input = sum(t['input_tokens'] or 0 for t in turns)
     budget = {
         'turns': turns,
@@ -123,7 +126,7 @@ def decompose(trace: SessionTrace, catalog: dict | None = None) -> dict:
         'total_output_tokens': sum(t['output_tokens'] or 0 for t in turns),
         'reported_input_tokens': reported_input,
         'cached_input_tokens': cached,
-        'cache_read_ratio': round(cached / reported_input, 3) if reported_input and cached else None,
+        'cache_read_ratio': round(cached / reported_input, 3) if reported_input and cache_reported else None,
         'by_category': {k: round(totals.get(k, 0)) for k in CATEGORIES},
         'tool_results_by_tool': {k: round(v) for k, v in sorted(tool_result_totals.items(), key=lambda x: -x[1])},
         'tool_definitions_by_server': {k: round(v) for k, v in sorted(def_totals.items(), key=lambda x: -x[1])},

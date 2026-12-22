@@ -94,6 +94,7 @@ class State:
         self.dir = project.state_dir
         self.dir.mkdir(parents=True, exist_ok=True)
         self.file = self.dir / 'state.json'
+        self.warnings: list[str] = []
 
     def load(self) -> dict:
         if self.file.exists():
@@ -110,14 +111,58 @@ class State:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    # The event log is append-only JSON Lines. A crash (or a full disk) in the
+    # middle of an append can leave a last line with no newline. Appending
+    # after it would glue the next event onto the fragment and lose both, so
+    # the writer first ends the fragment and records a marker event; the reader
+    # skips a torn last line and a fragment the writer marked, and still
+    # refuses any other unreadable line. See docs/design/2026-12-22-hil-torn-event-log.md.
+    TORN_KIND = 'hil.log.torn'
+
     def log_event(self, kind: str, name: str, payload: dict) -> dict:
         event = {'ts': time.time(), 'kind': kind, 'name': name, 'payload': payload}
-        with (self.dir / 'events.jsonl').open('a', encoding='utf-8') as fh:
-            fh.write(json.dumps(event, default=str) + '\n')
+        path = self.dir / 'events.jsonl'
+        with path.open('a+b') as fh:
+            prefix = b''
+            if fh.seek(0, os.SEEK_END) > 0:
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b'\n':
+                    marker = {'ts': event['ts'], 'kind': self.TORN_KIND, 'name': 'events.jsonl',
+                              'payload': {'note': 'the line before this one was cut off mid-write and is not an event'}}
+                    prefix = b'\n' + json.dumps(marker).encode('utf-8') + b'\n'
+            fh.write(prefix + (json.dumps(event, default=str) + '\n').encode('utf-8'))
         return event
 
     def events(self) -> list[dict]:
+        """Every logged event, oldest first, skipping torn writes (noted in ``self.warnings``).
+
+        Raises HilError for an unreadable line that is neither the last line nor
+        one the writer marked as torn: that is corruption, not a crashed append.
+        """
         path = self.dir / 'events.jsonl'
         if not path.exists():
             return []
-        return [json.loads(line) for line in path.read_text(encoding='utf-8').splitlines() if line.strip()]
+        lines = [(n, line) for n, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1)
+                 if line.strip()]
+        out: list[dict] = []
+        for i, (n, line) in enumerate(lines):
+            try:
+                event = json.loads(line)
+            except ValueError as exc:
+                nxt = lines[i + 1][1] if i + 1 < len(lines) else None
+                if nxt is None or _is_torn_marker(nxt, self.TORN_KIND):
+                    self.warnings.append(f'{path}:{n}: skipped a torn event line (an append was cut off)')
+                    continue
+                raise HilError(f'{path}:{n}: unreadable event line ({exc}); the event log is corrupt', 2) from exc
+            if not isinstance(event, dict):
+                raise HilError(f'{path}:{n}: event line is not a JSON object; the event log is corrupt', 2)
+            out.append(event)
+        return out
+
+
+def _is_torn_marker(line: str, kind: str) -> bool:
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(event, dict) and event.get('kind') == kind

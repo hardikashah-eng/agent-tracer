@@ -4,6 +4,8 @@ Each assistant API response becomes an llm call (one `message.id` may span sever
 one per content block); each `tool_use` block becomes a tool call that ends at the matching
 `tool_result`. Thinking blocks are never imported. Text is kept as bounded previews.
 """
+import re
+
 from .common import Timeline, bounded, parse_ts, preview, read_jsonl, stable_session_id, text_length, tool_error
 
 SOURCE = 'claude-code'
@@ -116,6 +118,7 @@ def parse(path):
         return None
     first_ts = min((t for t in [*(c['start'] for c in calls.values()), *(u[0] for u in user_events)] if t is not None), default=None)
     start_payload = {'source': SOURCE, 'session_id': native_id}
+    goal = _goal(goal, user_events)
     if goal:
         start_payload['goal'] = {'id': 'g1', 'text': preview(goal, 500)}
     timeline.add(first_ts, 'agent.start', SOURCE, start_payload)
@@ -163,3 +166,56 @@ def parse(path):
     native = native_id or str(path)
     meta['native_session_id'] = native
     return {'id': stable_session_id(SOURCE, f'{native}:{path.name}'), 'events': timeline.events(), 'metadata': meta, 'status': status}
+
+
+# A typed slash command or `!` bash-mode line is logged as a user record of markup, not flagged
+# isMeta; local commands (/model, /cost, `!ls`) are followed by a record holding their output.
+_COMMAND_TAGS = ('<command-name>', '<command-message>', '<command-args>')
+_OUTPUT_TAGS = ('<local-command-stdout>', '<local-command-stderr>', '<bash-stdout>', '<bash-stderr>')
+_COMMAND_NAME = re.compile(r'<command-name>(.*?)</command-name>', re.S)
+_COMMAND_ARGS = re.compile(r'<command-args>(.*?)</command-args>', re.S)
+_BASH_INPUT = re.compile(r'^<bash-input>(.*?)</bash-input>', re.S)
+
+
+def _command_line(text):
+    """The line the user typed ('/review 42', '!git status') for a command record, else None."""
+    text = text.strip()
+    bash = _BASH_INPUT.match(text)
+    if bash:
+        return '!' + bash.group(1).strip()
+    if not text.startswith(_COMMAND_TAGS):
+        return None
+    name = _COMMAND_NAME.search(text)
+    if not name or not name.group(1).strip():
+        return None
+    command = name.group(1).strip()
+    command = command if command.startswith('/') else '/' + command
+    args = _COMMAND_ARGS.search(text)
+    return f"{command} {args.group(1).strip()}".rstrip() if args else command
+
+
+def _is_output(text):
+    return text.strip().startswith(_OUTPUT_TAGS)
+
+
+def _goal(goal, user_events):
+    """The session goal as the user would read it.
+
+    Command markup becomes the typed command line. A local command (one whose next user record
+    is its own output, so nothing went to the model) gives way to the first prompt after it; with
+    no such prompt, the first command line is the goal. A plain-text goal is returned unchanged.
+    """
+    if not goal or (_command_line(goal) is None and not _is_output(goal)):
+        return goal
+    texts = [p['text'] for _, kind, p in user_events if kind == 'user.message' and isinstance(p.get('text'), str)]
+    fallback = None
+    for i, text in enumerate(texts):
+        if _is_output(text) or not text.strip():
+            continue
+        command = _command_line(text)
+        if command is None:
+            return text.strip()
+        if not (i + 1 < len(texts) and _is_output(texts[i + 1])):
+            return command
+        fallback = fallback or command
+    return fallback

@@ -17,6 +17,7 @@ import json
 import os
 import random
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -41,7 +42,7 @@ class HttpRunner:
         req = urllib.request.Request(self.url + path, data=data, headers=headers, method=method)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                return json.load(resp)
+                raw = resp.read()
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode('utf-8', 'replace')[:300]
             if exc.code == 429 or 'budget_exhausted' in detail:
@@ -49,15 +50,30 @@ class HttpRunner:
             raise HilError(f'HIL farm returned {exc.code}: {detail}', 5) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise HilError(f'HIL farm unreachable: {exc}', 5) from exc
+        try:
+            answer = json.loads(raw)
+        except ValueError as exc:  # JSONDecodeError and UnicodeDecodeError both subclass ValueError
+            snippet = raw[:200].decode('utf-8', 'replace')
+            raise HilError(f'HIL farm answered {method} {path} with something that is not JSON: {snippet!r}', 5) from exc
+        if not isinstance(answer, dict):
+            raise HilError(f'HIL farm answered {method} {path} with JSON {type(answer).__name__}, expected an object', 5)
+        return answer
+
+    @staticmethod
+    def _job_path(job_id: str) -> str:
+        return '/jobs/' + urllib.parse.quote(str(job_id), safe='')
 
     def submit(self, request: dict) -> str:
-        return self._call('POST', '/jobs', request)['job_id']
+        job_id = self._call('POST', '/jobs', request).get('job_id')
+        if not isinstance(job_id, str) or not job_id:
+            raise HilError(f'HIL farm accepted the job but returned no usable job_id (got {job_id!r})', 5)
+        return job_id
 
     def status(self, job_id: str) -> dict:
-        return self._call('GET', f'/jobs/{job_id}')
+        return self._call('GET', self._job_path(job_id))
 
     def cancel(self, job_id: str) -> bool:
-        return bool(self._call('POST', f'/jobs/{job_id}/cancel', {}).get('cancelled'))
+        return bool(self._call('POST', self._job_path(job_id) + '/cancel', {}).get('cancelled'))
 
 
 class MockRunner:

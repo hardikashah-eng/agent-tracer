@@ -10,11 +10,14 @@ def records(events):
     seen = set()
     output = []
     for e in events:
-        cid = e.get('call_id') or e.get('payload', {}).get('call_id')
+        # A stored payload may be null (or not an object): treat it as empty, so one such
+        # event, even an unrelated one, cannot crash the export with a TypeError.
+        payload = e.get('payload') if isinstance(e.get('payload'), dict) else {}
+        cid = e.get('call_id') or payload.get('call_id')
         if e['kind'] == 'tool.before':
             if not cid or cid in seen:
                 raise ValueError('Replay requires unique call IDs on tool.before')
-            if 'arguments' not in e['payload']:
+            if 'arguments' not in payload:
                 raise ValueError('Replay requires captured arguments')
             seen.add(cid)
             before[cid] = e

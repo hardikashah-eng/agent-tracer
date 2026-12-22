@@ -36,15 +36,26 @@ def compare(baseline: list, candidate: list, threshold: float, *, higher_is_bett
     if len(baseline) < 2 or len(candidate) < 2:
         lo = hi = point
     else:
+        # One unit for every draw, fixed by the full baseline mean (as for ``point``): absolute
+        # differences when it is zero, relative changes otherwise. A resample whose baseline
+        # mean is zero has no relative change, so it is skipped rather than switched to an
+        # absolute difference, which would mix units in one interval.
+        absolute = base_mean == 0
         rng = random.Random(seed)
         draws = []
         for _ in range(iterations):
             b = fmean(rng.choice(baseline) for _ in baseline)
             c = fmean(rng.choice(candidate) for _ in candidate)
-            draws.append(_worse(b, c, higher_is_better))
-        draws.sort()
-        tail = (1 - confidence) / 2
-        lo, hi = draws[int(tail * (iterations - 1))], draws[int((1 - tail) * (iterations - 1))]
+            if absolute:
+                draws.append((b - c) if higher_is_better else (c - b))
+            elif b != 0:
+                draws.append(_worse(b, c, higher_is_better))
+        if draws:
+            draws.sort()
+            tail = (1 - confidence) / 2
+            lo, hi = draws[int(tail * (len(draws) - 1))], draws[int((1 - tail) * (len(draws) - 1))]
+        else:
+            lo = hi = point
     if len(baseline) < 2 or len(candidate) < 2:
         decision = 'inconclusive'
     elif lo > threshold:

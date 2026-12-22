@@ -32,6 +32,17 @@ class Session:
 
 TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'interrupted'})
 
+# Put in a live subscriber's queue in place of its backlog when that queue overflows: the
+# subscriber has been unsubscribed and must resend a full snapshot before it resubscribes.
+SUBSCRIBER_RESYNC = object()
+
+
+def _signal_resync(q):
+    while True:
+        try: q.get_nowait()
+        except asyncio.QueueEmpty: break
+    q.put_nowait(SUBSCRIBER_RESYNC)
+
 
 class Tracer:
     def __init__(self, store=None, retention_seconds=None, redaction=None):
@@ -136,7 +147,9 @@ class Tracer:
                 raise
         for q in tuple(s.subscribers):
             try: q.put_nowait(event)
-            except asyncio.QueueFull: s.subscribers.discard(q)
+            except asyncio.QueueFull:
+                s.subscribers.discard(q)
+                _signal_resync(q)
         return event
 
     def matches(self, s, kind, name, payload):

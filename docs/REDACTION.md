@@ -2,7 +2,8 @@
 
 Every event payload and session metadata value is redacted **before** it is stored in SQLite,
 returned by the API or sent over the WebSocket. This covers the in-process tracer, the external
-ingest API and OTLP imports. The original value is never kept.
+ingest API, OTLP imports and coding-agent log imports (`python -m backend.importers`, tool error
+details included). The original value is never kept.
 
 | `AGENT_TRACER_REDACT` | What is masked |
 | --- | --- |

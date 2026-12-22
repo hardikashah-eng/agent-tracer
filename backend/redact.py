@@ -140,13 +140,18 @@ def redact_value(value, mode='secrets', _depth=0):
 
 
 def redact_events(events, mode='secrets'):
-    """Redact payloads of already-built events (imports); returns (events, count)."""
+    """Redact payloads and error details of already-built events (imports); returns (events, count)."""
     total = 0
     result = []
     for event in events:
         payload, n = redact_value(event.get('payload', {}), mode)
+        changes = {'payload': payload}
+        if 'error' in event:
+            # Imported failures carry tool output in error.message, which can hold credentials.
+            changes['error'], m = redact_value(event['error'], mode)
+            n += m
         if n:
-            event = dict(event, payload=payload, redacted=n)
+            event = dict(event, **changes, redacted=n)
             total += n
         result.append(event)
     return result, total

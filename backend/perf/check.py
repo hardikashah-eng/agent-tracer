@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 
 from ..safety.extract import extract
 from ..safety.manifest import load_manifest
@@ -64,6 +65,48 @@ def _final_build(events: list, after: int) -> str | None:
             p = e.get('payload') or {}
             build = p.get('build') or p.get('sha') or build
     return build
+
+
+def _entries(mapping) -> list[tuple]:
+    """Items of a hil.result metrics mapping; anything else (None, a list, a number) has no entries."""
+    return list(mapping.items()) if isinstance(mapping, dict) else []
+
+
+def _blank(value) -> bool:
+    """None or an empty list, mapping or string: nothing was reported (not a bad value)."""
+    return value is None or (isinstance(value, (list, tuple, dict, str)) and not value)
+
+
+def _numeric_samples(raw) -> tuple[list[float], list]:
+    """Split a runner's per-run samples into finite numbers and the rest.
+
+    A runner can report ``null`` for a run that timed out, a word such as ``"timeout"``,
+    ``NaN``, or a single value instead of a list. Those are returned as bad samples so the
+    check can name them, instead of raising from the statistics or slipping NaN past a budget.
+    Numeric strings such as ``"7.1"`` are accepted, as the comparison has always accepted them.
+    """
+    if _blank(raw):
+        return [], []
+    if not isinstance(raw, (list, tuple)):
+        return [], [raw]
+    good, bad = [], []
+    for x in raw:
+        value = None
+        if not isinstance(x, bool):
+            try:
+                value = float(x)
+            except (TypeError, ValueError, OverflowError):
+                value = None
+        if value is not None and math.isfinite(value):
+            good.append(value)
+        else:
+            bad.append(x)
+    return good, bad
+
+
+def _show(value) -> str:
+    text = repr(value)
+    return text if len(text) <= 40 else text[:37] + '...'
 
 
 def check_session(session: dict, manifest=None, *, profile=None, calibration=None, strict: bool = False) -> dict:
@@ -156,13 +199,42 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
     # PERF-002: measured regressions and budgets --------------------------------
     analysis = []
     samples: dict[tuple, dict] = {}
+    bad_samples: dict[tuple, dict] = {}
+
+    def reject(task, metric, side, values, seq):
+        entry = bad_samples.setdefault((task, metric), {'values': [], 'sides': set(), 'seqs': set()})
+        entry['values'] += values
+        entry['sides'].add(side)
+        entry['seqs'].add(seq)
+
     for r in valid:
-        for task, metrics in r['metrics'].items():
-            for metric, values in (metrics or {}).items():
+        if not _blank(r['metrics']) and not isinstance(r['metrics'], dict):
+            reject(None, 'metrics', 'entry', [r['metrics']], r['seq'])
+        for task, metrics in _entries(r['metrics']):
+            if not _blank(metrics) and not isinstance(metrics, dict):
+                reject(task, 'metrics', 'entry', [metrics], r['seq'])
+            for metric, values in _entries(metrics):
                 slot = samples.setdefault((task, metric), {'baseline': [], 'candidate': [], 'seqs': []})
-                slot['baseline'] += list((values or {}).get('baseline') or [])
-                slot['candidate'] += list((values or {}).get('candidate') or [])
                 slot['seqs'].append(r['seq'])
+                if not isinstance(values, dict):  # expected {baseline: [...], candidate: [...]}
+                    if not _blank(values):
+                        reject(task, metric, 'entry', [values], r['seq'])
+                    continue
+                for side in ('baseline', 'candidate'):
+                    good, bad = _numeric_samples(values.get(side))
+                    slot[side] += good
+                    if bad:
+                        reject(task, metric, side, bad, r['seq'])
+    for (task, metric), entry in sorted(bad_samples.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1]))):
+        name = f'{task} {metric}' if task is not None else f'hil.result {metric}'
+        shown = ', '.join(_show(v) for v in entry['values'][:3]) + (', ...' if len(entry['values']) > 3 else '')
+        findings.append(_finding('PERF-003', f'{name} has samples that are not numbers', 'blocker', 'evidence',
+                                 f"{len(entry['values'])} value(s) reported for {name} "
+                                 f"({', '.join(sorted(entry['sides']))}) are not finite numbers or lists of them "
+                                 f"({shown}); they were left out of the comparison and the budget check, and a run that "
+                                 'failed to measure may be the worst one.', sorted(entry['seqs']), [],
+                                 'Report every run as a number, as {task: {metric: {baseline: [...], candidate: [...]}}} '
+                                 'in hil.result metrics, and rerun the runs that did not measure.', task))
     budgets = {t['name']: t.get('budgets') or {} for t in manifest['tasks']}
     regressed_tasks: dict[str, list] = {}
     for (task, metric), slot in sorted(samples.items()):

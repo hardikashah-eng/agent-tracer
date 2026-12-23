@@ -40,7 +40,7 @@ USAGE_KEYS = (
     ('total_tokens', ('llm.token_count.total',)),
     ('cached_tokens', ('gen_ai.usage.cache_read.input_tokens', 'llm.token_count.prompt_details.cache_read')),
     ('cache_creation_input_tokens', ('gen_ai.usage.cache_creation.input_tokens', 'llm.token_count.prompt_details.cache_write')),
-    ('reasoning_tokens', ('llm.token_count.completion_details.reasoning',)),
+    ('reasoning_tokens', ('gen_ai.usage.reasoning.output_tokens', 'llm.token_count.completion_details.reasoning')),
 )
 MAX_TOKENS = 10**12
 

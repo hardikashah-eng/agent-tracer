@@ -3,6 +3,7 @@
     agent-tracer open            # start on 127.0.0.1, open the browser
     agent-tracer serve           # same, without opening a browser
     agent-tracer evidence validate pack.json   # check an evidence pack (docs/evidence-pack.md)
+    agent-tracer evidence install-hooks        # record Claude Code sessions as evidence packs
     agent-tracer --version
 
 The server has no authentication, so it binds to loopback unless --allow-remote is given.
@@ -93,7 +94,7 @@ def build_parser():
         if name == 'open':
             cmd.add_argument('--no-browser', action='store_true', help='do not open a browser')
     # Listed for --help only; main() hands everything after `evidence` to backend.evidence.
-    sub.add_parser('evidence', help='validate and digest evidence packs (see `agent-tracer evidence --help`)',
+    sub.add_parser('evidence', help='record, build, validate and digest evidence packs (see `agent-tracer evidence --help`)',
                    add_help=False)
     return parser
 

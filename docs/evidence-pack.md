@@ -31,6 +31,7 @@ agent-tracer evidence validate examples/evidence/*.json --format json
 agent-tracer evidence schema                                      # version, path and pinned SHA-256
 agent-tracer evidence schema --print                              # the schema itself
 agent-tracer evidence digest pack.json -o sealed.json             # fill integrity.content_sha256
+agent-tracer evidence install-hooks                               # record Claude Code sessions (see below)
 ```
 
 Exit codes: `0` every pack is valid, `1` at least one pack is invalid, `2` a file could not be
@@ -99,6 +100,89 @@ last" and "did the tests run after it" are plain comparisons: the last edit is t
 
 **Prompts without content.** A prompt is identified by the SHA-256 of its text. Include `text`
 only when the prompt may leave your machine; mark `redacted: true` when it was withheld.
+
+## Recording Claude Code sessions
+
+Agent Tracer records a Claude Code session through
+[Claude Code hooks](https://code.claude.com/docs/en/hooks) and turns the recording into a pack.
+Every edit in the pack names the tool call that made it, and the pack says whether tests ran
+after the last edit. Design notes:
+[design/2026-12-21-claude-code-recorder.md](design/2026-12-21-claude-code-recorder.md).
+
+```bash
+agent-tracer evidence install-hooks              # prints the settings.json "hooks" block; writes nothing
+# merge it into .claude/settings.local.json (just you) or .claude/settings.json (the team), then use Claude Code
+agent-tracer evidence build ~/.agent-tracer/evidence/claude-code/<session id>.jsonl -o pack.json
+agent-tracer evidence validate pack.json
+agent-tracer evidence replay ~/.agent-tracer/evidence/claude-code/<session id>.jsonl --pack pack.json
+```
+
+**What the hook records.** `agent-tracer evidence hook` runs on `SessionStart`,
+`UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PermissionDenied`,
+`Stop`, `SubagentStop` and `SessionEnd`, and appends one JSON line per event to
+`~/.agent-tracer/evidence/claude-code/<session id>.jsonl` (`--log-dir`,
+`AGENT_TRACER_EVIDENCE_DIR` or `AGENT_TRACER_HOME` to move it; the file is created `0600`).
+By default a line holds:
+
+- prompts, tool inputs, tool outputs and errors as SHA-256 hashes, never their text;
+- for `Write` and `Edit` (and `MultiEdit`, `NotebookEdit` best effort): the path relative to the
+  session directory, the SHA-256 of the file before and after the call, and a hash per hunk
+  (`old_string` / `new_string`, or the written content) with line counts;
+- for `Bash` (and `PowerShell`): the command with secrets masked by the same patterns as
+  [trace redaction](REDACTION.md), the exit code (`PostToolUse` means exit 0;
+  `PostToolUseFailure` carries `Exit code N`), and whether it was interrupted or ran in the
+  background;
+- the session's model and start source, subagent IDs and the permission mode.
+
+`--with-content` (or `AGENT_TRACER_EVIDENCE_CONTENT=1`) on the hook also keeps prompt text and
+edit hunk text, secrets masked. That text stays in the log unless you build with
+`--include-content`. The hook never reads environment variables other than its own settings, so
+environment secrets cannot reach the log.
+
+**The hook never gets in the way.** It prints nothing on stdout, exits `0` on every input
+(malformed JSON, a missing `session_id`, an unwritable directory, an unknown option), writes the
+reason to stderr, and gives up after 5 seconds of its own. Appends take an advisory lock and go
+out in one `write` on an `O_APPEND` file, so hooks that fire at the same time (Claude Code runs
+`PostToolUse` hooks concurrently for parallel tool calls) never interleave lines.
+
+**What `evidence build` writes.**
+
+| Pack field | From the recording |
+|---|---|
+| `sessions[]` | `source: claude-code-hooks`, first and last event times, `trace_sha256` = SHA-256 of the log file |
+| `agent` | `name: claude-code`, `provider: Anthropic`, `model` from `SessionStart` |
+| `trajectory.prompts[]` | one per `UserPromptSubmit` (`role: user`) and per subagent prompt (`role: subagent`), by hash, `redacted: true` unless built with `--include-content` |
+| `trajectory.tool_calls[]` | one per `tool_use_id`: `status` `ok`, `error`, `denied` or `unknown` (no completion seen), input and output hashes, the masked command or the path as `summary`, `x-exit_code`, `x-duration_ms`, `x-agent_id` |
+| `trajectory.edits[]` | one per successful file-tool call, with the call's `seq` and `call_id`; `operation` from the before/after file state; `diff_sha256` over the hunk hashes; `x-hunks`, `x-before_sha256`, `x-after_sha256` |
+| `verification[]` | Bash commands that match a test pattern, with the call's `seq`, `source: recorded`, `passed` = exit 0 and not interrupted, `x-exit_code`, `x-exit_status_may_be_masked` for `| tee`, `|| true` and the like |
+| `checks[]` | `TESTS-AFTER-LAST-EDIT`: `pass` when the last run after the last edit passed, `fail` when none ran or it failed, `warn` when its exit status may be masked, `not_run` without edits |
+| `trajectory.complete` | `true` only when the log starts with a `SessionStart` of a new session and every line was readable |
+| `limitations[]` | what the recording cannot show, plus files changed between two recorded edits by something else (the file's before-hash does not match the previous after-hash) |
+
+Repository, head commit and branch come from git in the session directory (`--repo-dir` to
+point elsewhere, `--repository`, `--head-commit`, `--base-commit`, `--branch` to set them); a
+remote URL loses any `user:token@` part. `--created-at` makes the pack byte-for-byte
+reproducible.
+
+**Ordering.** Prompts and tool calls take the next `seq` in the order their first hook event was
+appended; edits and test runs share the `seq` of their tool call. This assumes Claude Code
+finishes a file edit before it starts a later tool call that writes or runs commands; when the
+log shows otherwise, the pack says so in `limitations`.
+
+**Test patterns.** A Bash command is a test run when one of its `&&`/`;`/`|` segments, after
+`VAR=value`, `timeout`, `uv run`, `poetry run`, `npx` and similar prefixes, starts with a known
+runner: pytest, `python -m unittest`, tox/nox, `npm|pnpm|yarn|bun test`, jest/vitest/mocha,
+`go test`, `cargo test`, `ctest`, `colcon test`, catkin, `launch_test`, `bazel test`,
+`make test|check`, Maven, Gradle, `dotnet test`, rspec, phpunit, `swift test`. Add your own
+with `--test-pattern REGEX` (searched anywhere in the command, repeatable) and drop the defaults
+with `--no-default-test-patterns`.
+
+**Replay.** `agent-tracer evidence replay LOG` lists the edits from the log alone, in order,
+with their tool call; `--pack` checks that a pack lists the same edits in the same order;
+`--root DIR` (a checkout at the session's starting commit) re-applies the recorded hunks in
+memory, in order, and compares each result with the file hash recorded after the edit. Content
+replay needs a log recorded with `--with-content`; nothing under `--root` is written. Exit codes:
+`0` consistent, `1` a different order or a replay mismatch, `2` an unreadable file.
 
 ## Field to work-product mapping
 
@@ -169,7 +253,7 @@ breaking changes:
 
 | Item | Writes |
 |---|---|
-| TRC-25 Claude Code recorder (hooks) | `sessions[]` with `source: claude-code-hooks`, `trajectory` (prompts by hash, tool calls, edits in order), `verification[]` with `source: recorded` and `seq` after the edits |
+| TRC-25 Claude Code recorder (hooks), [available](#recording-claude-code-sessions) | `sessions[]` with `source: claude-code-hooks`, `trajectory` (prompts by hash, tool calls, edits in order), `verification[]` with `source: recorded` and `seq` after the edits, and a first `TESTS-AFTER-LAST-EDIT` check |
 | TRC-26 Requirement IDs from commits and PR text | `change.commits[].requirement_ids`, `change.pull_request.requirement_ids`, `requirements[]`, `trace_links[]` with `found_in: commit_message`, `pr_title` or `pr_body` |
 | TRC-27 Checks: traceability, verification after last edit, test tampering | `checks[]` with findings that point at `evidence_seqs` |
 | TRC-28 Signed, hash-chained export | `integrity.previous_pack_sha256`, `integrity.signatures[]`, possibly a new `canonicalization` value |

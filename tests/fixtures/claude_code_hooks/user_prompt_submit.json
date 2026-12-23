@@ -1,0 +1,9 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "/home/user/.claude/projects/-home-user-ros2-ws/abc123.jsonl",
+  "cwd": "/home/user/ros2_ws",
+  "permission_mode": "default",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt_id": "550e8400-e29b-41d4-a716-446655440000",
+  "prompt": "Fix the odometry drift in nav2_controller and run the tests"
+}

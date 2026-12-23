@@ -109,26 +109,73 @@ def _line_delta(old: str, new: str) -> tuple[list[str], list[str]]:
     return added, removed
 
 
+HUNK_HEADER = re.compile(r'^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@')
+PATCH_HEADER = re.compile(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$')
+
+
+def _diff_target(line: str) -> str | None:
+    target = line[4:].split('\t')[0].strip()
+    if target.startswith('b/'):  # git's default destination prefix
+        target = target[2:]
+    return None if target == '/dev/null' else target
+
+
 def parse_diff(text: str) -> dict[str, tuple[list[str], list[str]]]:
-    """Parse unified diffs and ``*** Update File:`` style patches into {path: (added, removed)}."""
+    """Parse unified diffs and ``*** Update File:`` style patches into {path: (added, removed)}.
+
+    Inside a unified-diff hunk the ``@@ -a,b +c,d @@`` line counts decide where the hunk ends, so a
+    removed ``-- comment`` line (``--- comment``) or an added ``++ x`` line (``+++ x``) is content, not a
+    file header. Inside a ``*** Update File:`` section only ``*** `` lines are headers.
+    """
     files: dict[str, tuple[list[str], list[str]]] = {}
     current = None
-    for line in (text or '').splitlines():
-        header = re.match(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$', line)
+    patch_mode = False  # inside a ``*** Update File:`` style section
+    old_left = new_left = 0  # lines still owed by the current unified-diff hunk
+    lines = (text or '').splitlines()
+    for i, line in enumerate(lines):
+        header = PATCH_HEADER.match(line)
         if header:
-            current = header.group(1).strip()
+            current, patch_mode, old_left, new_left = header.group(1).strip(), True, 0, 0
             files.setdefault(current, ([], []))
             continue
-        if line.startswith('+++ '):
-            target = line[4:].split('\t')[0].strip()
-            if target.startswith('b/'):  # git's default destination prefix
-                target = target[2:]
-            current = None if target == '/dev/null' else target
-            if current:
-                files.setdefault(current, ([], []))
-            continue
-        if line.startswith('--- ') or line.startswith('diff --git') or line.startswith('@@'):
-            continue
+        if old_left > 0 or new_left > 0:
+            # A ``---``/``+++``/``@@`` triple that would leave this hunk unfinished means the counts were
+            # too large (hand-written diff); read it as the next file's headers rather than swallow them.
+            overcounted = (line.startswith('--- ') and i + 2 < len(lines) and lines[i + 1].startswith('+++ ')
+                           and HUNK_HEADER.match(lines[i + 2]) and (old_left > 1 or new_left > 1))
+            if line.startswith('\\'):  # "\ No newline at end of file"
+                continue
+            if not overcounted and (line == '' or line[0] in ' -+'):
+                if line.startswith('-'):
+                    old_left -= 1
+                    if current is not None:
+                        files[current][1].append(line[1:])
+                elif line.startswith('+'):
+                    new_left -= 1
+                    if current is not None:
+                        files[current][0].append(line[1:])
+                else:
+                    old_left, new_left = old_left - 1, new_left - 1
+                continue
+            old_left = new_left = 0  # malformed or short hunk: fall back to header handling below
+        if patch_mode and (line.startswith('*** End Patch') or line.startswith('diff --git')):
+            patch_mode, current = False, None
+        if patch_mode:
+            if line.startswith('*** ') or line.startswith('@@'):
+                continue
+        else:
+            hunk = HUNK_HEADER.match(line)
+            if hunk:
+                old_left = int(hunk.group(1)) if hunk.group(1) is not None else 1
+                new_left = int(hunk.group(2)) if hunk.group(2) is not None else 1
+                continue
+            if line.startswith('+++ '):
+                current = _diff_target(line)
+                if current:
+                    files.setdefault(current, ([], []))
+                continue
+            if line.startswith('--- ') or line.startswith('diff --git') or line.startswith('@@'):
+                continue
         if current is None:
             continue
         if line.startswith('+'):

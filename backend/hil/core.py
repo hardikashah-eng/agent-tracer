@@ -20,6 +20,7 @@ from ..perf.check import check_session
 from ..perf.impact import update_calibration
 from ..perf.manifest import load_perf_manifest, load_profile
 from ..perf.plan import score_diff
+from ..perf.stats import format_mover_delta, mover_delta
 from ..perf.suggest import record_remedy, suggest_for_diff, top_line
 from .config import HilError, Project, State
 from .recorder import Recorder
@@ -198,9 +199,9 @@ def wait(project: Project, job_id: str | None = None, *, timeout_minutes: float 
 def _finish(project: Project, state: State, data: dict, job: dict, result: dict, rec: Recorder) -> None:
     jd = state.job_dir(job['job_id'])
     (jd / 'result.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
-    movers = sorted(result.get('profile_diff') or [], key=lambda d: -abs(d.get('delta_pct') or 0))
+    movers = sorted(result.get('profile_diff') or [], key=lambda d: -abs(mover_delta(d) or 0))
     (jd / 'profile.txt').write_text(
-        '\n'.join(f"{d.get('task', '-')}\t{d.get('function')}\t{d.get('delta_pct'):+.1f}%" for d in movers) + '\n',
+        '\n'.join(f"{d.get('task', '-')}\t{d.get('function')}\t{format_mover_delta(d)}" for d in movers) + '\n',
         encoding='utf-8')
     rec.emit('hil.result', 'hil-loop', result)
     manifest, profile, calibration = _inputs(project)

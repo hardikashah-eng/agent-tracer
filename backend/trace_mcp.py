@@ -45,6 +45,15 @@ def _int(args, key, default, low, high):
     return max(low, min(high, value))
 
 
+def _str(args, key, default=None):
+    value = args.get(key)
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        raise ToolError(f'{key} must be a string')
+    return value
+
+
 TOOLS = [
     {'name': 'list_sessions', 'description': 'List captured agent sessions, newest first, with status, duration, call '
      'counts and error count. Filter by status (completed, failed, interrupted, running...) or by a text that must '
@@ -185,7 +194,7 @@ def _newest_first(bodies):
 
 def list_sessions(reader, args):
     limit = _int(args, 'limit', 20, 1, 200)
-    status, needle = args.get('status'), args.get('metadata_contains')
+    status, needle = _str(args, 'status'), _str(args, 'metadata_contains')
     rows = []
     for body in _newest_first(reader.load()):
         if status and body.get('status') != status:
@@ -223,7 +232,7 @@ def get_session(reader, args):
 
 def get_events(reader, args):
     body = reader.get(args.get('session_id'))
-    kind, name = args.get('kind') or '*', args.get('name') or '*'
+    kind, name = _str(args, 'kind') or '*', _str(args, 'name') or '*'
     start = _int(args, 'from_seq', 1, 0, 10**12)
     limit = _int(args, 'limit', 50, 1, 500)
     chars = _int(args, 'max_payload_chars', DEFAULT_PAYLOAD_CHARS, 0, 20000)
@@ -239,12 +248,13 @@ def get_events(reader, args):
 
 
 def search_events(reader, args):
-    query = args.get('query')
-    if not isinstance(query, str) or not query.strip():
+    query = _str(args, 'query')
+    if not query or not query.strip():
         raise ToolError('query is required')
     needle = query.lower()
     limit = _int(args, 'limit', 20, 1, 200)
-    bodies = [reader.get(args['session_id'])] if args.get('session_id') else _newest_first(reader.load())
+    session_id = _str(args, 'session_id')
+    bodies = [reader.get(session_id)] if session_id else _newest_first(reader.load())
     hits, total = [], 0
     for body in bodies:
         for e in body.get('events') or []:
@@ -262,7 +272,8 @@ def search_events(reader, args):
 
 def find_errors(reader, args):
     limit = _int(args, 'limit', 20, 1, 200)
-    bodies = [reader.get(args['session_id'])] if args.get('session_id') else _newest_first(reader.load())
+    session_id = _str(args, 'session_id')
+    bodies = [reader.get(session_id)] if session_id else _newest_first(reader.load())
     found = []
     for body in bodies:
         events = body.get('events') or []
@@ -340,6 +351,8 @@ def handle(message: dict, reader: TraceReader) -> dict | None:
     method, mid = message.get('method'), message.get('id')
     if mid is None:
         return None  # notification
+    if message.get('params') is not None and not isinstance(message['params'], dict):
+        return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32602, 'message': 'params must be an object'}}
     if method == 'initialize':
         version = (message.get('params') or {}).get('protocolVersion') or PROTOCOL
         return {'jsonrpc': '2.0', 'id': mid, 'result': {
@@ -357,6 +370,8 @@ def handle(message: dict, reader: TraceReader) -> dict | None:
             text, is_error = _render(call_tool(reader, params.get('name'), params.get('arguments') or {})), False
         except ToolError as exc:
             text, is_error = str(exc), True
+        except Exception as exc:  # a bad trace or argument must not stop the server for the rest of the session
+            text, is_error = f'Internal error in {params.get("name")}: {type(exc).__name__}: {exc}', True
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'content': [{'type': 'text', 'text': text}], 'isError': is_error}}
     return {'jsonrpc': '2.0', 'id': mid, 'error': {'code': -32601, 'message': f'Method not found: {method}'}}
 
@@ -367,9 +382,16 @@ def serve(reader: TraceReader, stdin=sys.stdin, stdout=sys.stdout) -> int:
         if not line:
             continue
         try:
-            reply = handle(json.loads(line), reader)
+            message = json.loads(line)
         except ValueError:
             reply = {'jsonrpc': '2.0', 'id': None, 'error': {'code': -32700, 'message': 'Parse error'}}
+        else:
+            try:
+                reply = handle(message, reader)
+            except Exception as exc:  # keep serving the next request
+                mid = message.get('id') if isinstance(message, dict) else None
+                reply = {'jsonrpc': '2.0', 'id': mid,
+                         'error': {'code': -32603, 'message': f'Internal error: {type(exc).__name__}: {exc}'}}
         if reply is not None:
             stdout.write(json.dumps(reply, default=str) + '\n')
             stdout.flush()

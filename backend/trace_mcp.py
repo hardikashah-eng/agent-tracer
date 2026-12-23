@@ -304,7 +304,8 @@ def compare_sessions(reader, args):
                       'candidate': d['candidate'] and _event(d['candidate'], chars)}
     diffs = report['differences']
     first = diffs[0] if diffs else None
-    text = (f'{len(diffs)} differing steps; first divergence at step {first["step"]} ({first["type"]}).'
+    replaced = f' -> candidate step {first["candidate_step"]}' if first and first['type'] == 'replaced' else ''
+    text = (f'{len(diffs)} differing steps; first divergence at step {first["step"]} ({first["type"]}{replaced}).'
             if first else 'No differences in aligned steps.')
     return {'summary': text, 'baseline_id': report['baseline_id'], 'candidate_id': report['candidate_id'],
             'differences': [slim(d) for d in diffs[:limit]], 'differences_total': len(diffs),

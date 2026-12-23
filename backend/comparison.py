@@ -34,9 +34,15 @@ def compare(left, right):
     for key_a, key_b in aligned:
         x, y = a.get(key_a), b.get(key_b)
         if key_a != key_b or x is None or y is None or normalize(x['payload']) != normalize(y['payload']):
+            # A difflib "replace" block pairs two *different* steps (e.g. tool.call fetch vs
+            # tool.call delete_file). Report it as "replaced" and name the candidate's step too,
+            # so it is not shown as an edit of the baseline step. "changed" means same step,
+            # different payload.
+            kind = ('missing' if y is None else 'added' if x is None
+                    else 'replaced' if key_a != key_b else 'changed')
             differences.append(dict(step=list(key_a or key_b), baseline_seq=x['seq'] if x else None,
-                                    candidate_seq=y['seq'] if y else None,
-                                    type='changed' if x and y else 'missing' if x else 'added',
+                                    candidate_seq=y['seq'] if y else None, type=kind,
+                                    candidate_step=list(key_b) if key_b else None,
                                     baseline=x, candidate=y))
     return dict(baseline_id=left.id, candidate_id=right.id, differences=differences,
                 first_divergence=differences[0] if differences else None,

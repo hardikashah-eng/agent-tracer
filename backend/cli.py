@@ -8,6 +8,7 @@
 The server has no authentication, so it binds to loopback unless --allow-remote is given.
 """
 import argparse
+import errno
 import ipaddress
 import os
 import socket
@@ -43,14 +44,33 @@ def is_loopback(host):
         return False
 
 
+# bind() errors that mean "this port is taken, try another". Windows reports a port held exclusively by
+# another program, or inside a reserved (excluded) range, as WSAEACCES rather than WSAEADDRINUSE.
+PORT_TAKEN = {errno.EADDRINUSE} | ({getattr(errno, 'WSAEADDRINUSE', 10048), getattr(errno, 'WSAEACCES', 10013)}
+                                  if sys.platform == 'win32' else set())
+BIND_HINTS = {
+    errno.EACCES: 'ports below 1024 usually need administrator rights; pick another with --port',
+    errno.EADDRNOTAVAIL: 'is {host} an address of this machine?',
+}
+
+
 def port_free(host, port):
+    """True if `port` on `host` can be bound, False if it is taken. Any other bind error (an unresolvable
+    --host, an address this machine does not have, no permission for the port) is not "in use": it exits
+    with the real reason, so the default search does not report "no free port" for a bad host."""
     family = socket.AF_INET6 if ':' in host else socket.AF_INET
     with socket.socket(family, socket.SOCK_STREAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             sock.bind((host, port))
-        except OSError:
-            return False
+        except OSError as exc:
+            if exc.errno in PORT_TAKEN:
+                return False
+            if isinstance(exc, socket.gaierror):
+                raise SystemExit(f'agent-tracer: cannot resolve --host {host}: {exc.strerror or exc}') from exc
+            hint = BIND_HINTS.get(exc.errno)
+            raise SystemExit(f'agent-tracer: cannot bind {host} port {port}: {exc.strerror or exc}'
+                             + (f' ({hint.format(host=host)})' if hint else '')) from exc
     return True
 
 

@@ -112,6 +112,7 @@ class LLMCall:
     output: Any
     snapshot: dict | None = None
     start_ts: float | None = None
+    ok: bool = True  # False when the call ended in llm.error/llm.failed or its payload reports a failure
 
 
 @dataclass
@@ -191,7 +192,7 @@ def build_trace(session_id: str, events: list, *, catalog: dict | None = None, s
                 usage = read_usage(p)
                 snapshot = snapshots_by_call.get(cid) or snap
                 trace.llm_calls.append(LLMCall(
-                    session_id=session_id, name=name, seq=before.get('seq', 0), duration_ms=dur,
+                    session_id=session_id, name=name, seq=before.get('seq', 0), duration_ms=dur, ok=not is_failure(kind, p),
                     input_tokens=usage['input'], output_tokens=usage['output'], cached_tokens=usage['cached'],
                     output=p.get('output', p.get('response', p.get('decision', p.get('text')))),
                     snapshot=snapshot, start_ts=before.get('ts') if isinstance(before.get('ts'), (int, float)) else None))

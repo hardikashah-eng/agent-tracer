@@ -22,6 +22,8 @@ def _read_sessions(args) -> list[dict]:
             sessions.append(s)
     if args.db:
         from ..storage import SQLiteStore
+        from ..trace_db import require_trace_db
+        require_trace_db(args.db)
         store = SQLiteStore(args.db)
         try:
             sessions.extend(b for b in store.load() if not (b.get('metadata') or {}).get('analysis'))

@@ -6,14 +6,26 @@ Development status upstream, so several aliases are accepted.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
+
+
+def _int(value) -> int | None:
+    """OTLP/JSON 64-bit integers: a JSON number or a decimal string; null or anything else is missing."""
+    if type(value) is int:
+        return value
+    if type(value) is float and value.is_integer():
+        return int(value)
+    if isinstance(value, str) and re.fullmatch(r'\s*-?[0-9]{1,20}\s*', value):
+        return int(value)
+    return None
 
 
 def _attr_value(v: dict) -> Any:
     for key in ('stringValue', 'intValue', 'doubleValue', 'boolValue'):
         if key in v:
             val = v[key]
-            return int(val) if key == 'intValue' else val
+            return _int(val) if key == 'intValue' else val
     if 'arrayValue' in v:
         return [_attr_value(x) for x in v['arrayValue'].get('values', [])]
     return None
@@ -51,8 +63,12 @@ def spans_to_sessions(export: dict) -> list[dict]:
     for span in iter_spans(export):
         a = _attrs(span)
         sid = str(a.get('gen_ai.conversation.id') or a.get('session.id') or span.get('traceId', 'trace'))
-        start = int(span.get('startTimeUnixNano', 0)) / 1e9
-        end = int(span.get('endTimeUnixNano', 0)) / 1e9 or start
+        start_ns = _int(span.get('startTimeUnixNano'))
+        end_ns = _int(span.get('endTimeUnixNano'))
+        # A missing (absent, null or malformed) timestamp falls back to the other one, so the span
+        # gets zero duration rather than a crash or a duration measured from the Unix epoch.
+        start = (start_ns if start_ns else end_ns or 0) / 1e9
+        end = (end_ns or 0) / 1e9 or start
         op = a.get('gen_ai.operation.name')
         oi_kind = str(a.get('openinference.span.kind') or '').upper()
         name = span.get('name', '')

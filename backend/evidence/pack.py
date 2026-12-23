@@ -29,6 +29,7 @@ SCHEMA_SHA256 = 'f00331d7109956789a37ef15a982ac54588619acc63f61f79fd150bc86f6c4a
 # Every released v0 schema, by minor version. A pack may name the hash it was validated against.
 RELEASED_SCHEMAS = {'0.1': SCHEMA_SHA256}
 CANONICALIZATION = 'agent-tracer-c14n-v0'
+_VERSION = re.compile(rf'{SCHEMA_MAJOR}\.(0|[1-9][0-9]*)')  # mirrors the schema_version pattern
 
 
 class PackError(ValueError):
@@ -107,9 +108,12 @@ def _version_errors(pack: dict) -> list[str]:
     version = pack.get('schema_version')
     if not isinstance(version, str):
         return []
-    major, _, minor = version.partition('.')
-    supported = int(SCHEMA_VERSION.split('.')[1])
-    if major == str(SCHEMA_MAJOR) and minor.isdigit() and int(minor) > supported:
+    # Only a well-formed v0 version (the schema's own pattern, ASCII digits, no leading zero) can be
+    # "newer"; anything else falls through to the schema's pattern error. Comparing by length, then
+    # text, avoids int(), which rejects digits like '²' and strings past Python's 4300-digit limit.
+    match = _VERSION.fullmatch(version)
+    supported = SCHEMA_VERSION.split('.')[1]
+    if match and (len(match.group(1)), match.group(1)) > (len(supported), supported):
         return [f'$.schema_version: pack is written for schema {version}; '
                 f'this agent-tracer reads up to {SCHEMA_VERSION}']
     errors = []

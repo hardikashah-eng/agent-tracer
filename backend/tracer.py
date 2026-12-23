@@ -169,11 +169,15 @@ class Tracer:
         """Store finished sessions read from logs; a record with an existing ID replaces it."""
         sessions = []
         for record in records:
-            events = copy.deepcopy(record['events'])
+            events = redact_events(copy.deepcopy(record['events']), self.redaction)[0]
             stamps = [e['ts'] for e in events if type(e.get('ts')) in (float, int) and math.isfinite(e['ts'])]
+            metadata = record.get('metadata', {})
+            redacted_metadata = redact_value(copy.deepcopy(metadata), self.redaction)[0]
+            if 'source_fingerprint' in metadata:  # size:mtime, never a secret; must survive for re-import skips
+                redacted_metadata['source_fingerprint'] = metadata['source_fingerprint']
             sessions.append(Session(id=record['id'], events=events, seq=len(events),
                                     status=record.get('status', 'completed'),
-                                    metadata=copy.deepcopy(record.get('metadata', {})), restored=True,
+                                    metadata=redacted_metadata, restored=True,
                                     recorded_at=max(stamps, default=time.time())))
         with self.lock:
             if self.store:

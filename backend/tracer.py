@@ -51,10 +51,51 @@ class Tracer:
                     )
                 s = Session(**body, restored=True)
                 if s.status not in TERMINAL:
-                    s.status = 'interrupted'
+                    self.close_interrupted(s)
                 self.sessions[s.id] = s
                 self.persist(s)
             self.prune()
+
+    @staticmethod
+    def close_interrupted(s: Session):
+        """Mark a session the server lost on restart as interrupted, and say so in its timeline.
+
+        Appends ``<family>.incomplete`` for each LLM/tool call still open (paired by call_id only)
+        and one ``agent.interrupted`` named after the open agent span, the same events the coding-agent
+        importers write. They carry the last recorded timestamp, because the real stop time is unknown
+        and a restart-time stamp would stretch the trace by the whole downtime.
+        """
+        previous, events = s.status, s.events
+        stamps = [e['ts'] for e in events if type(e.get('ts')) in (float, int) and math.isfinite(e['ts'])]
+        ts = max(stamps, default=s.recorded_at)
+        opened, closed, unpaired, agents = {}, set(), set(), []
+        for e in events:
+            family, _, phase = str(e.get('kind', '')).partition('.')
+            if family == 'agent':
+                if phase == 'start':
+                    agents.append(e.get('name'))
+                elif phase in ('completed', 'failed', 'error', 'cancelled', 'interrupted') and e.get('name') in agents:
+                    agents.remove(e.get('name'))
+            elif family in ('llm', 'tool'):
+                if phase == 'before' and e.get('call_id'):
+                    opened[e['call_id']] = e
+                elif phase in ('after', 'error', 'failed', 'incomplete'):
+                    if e.get('call_id'):
+                        closed.add(e['call_id'])
+                    else:
+                        unpaired.add((family, e.get('name')))
+        detail = {'reason': 'server_restart', 'status_before_restart': previous}
+        tail = [{'kind': f"{e['kind'].split('.')[0]}.incomplete", 'name': e.get('name'), 'call_id': cid,
+                 'parent_call_id': e.get('parent_call_id'), 'payload': dict(detail)}
+                for cid, e in opened.items()
+                if cid not in closed and (e['kind'].split('.')[0], e.get('name')) not in unpaired]
+        tail.append({'kind': 'agent.interrupted', 'name': agents[-1] if agents else 'agent-tracer', 'call_id': None,
+                     'parent_call_id': None, 'payload': {**detail, 'message': 'The tracer server restarted before this '
+                                                                            'session finished; no further events were recorded.'}})
+        for event in tail:
+            s.seq += 1
+            events.append({'seq': s.seq, 'ts': ts, **event})
+        s.status = 'interrupted'
 
     def prune(self, now=None):
         if self.retention_seconds is None:

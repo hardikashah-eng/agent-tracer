@@ -21,7 +21,7 @@ into Agent Tracer with `POST /api/external/otlp`.
 | Agent Tracer | OTLP span | Main attributes |
 |---|---|---|
 | session | `invoke_agent {agent}` (root) | `gen_ai.conversation.id`, `agent_tracer.status`; error status for failed runs |
-| `llm.before` … `llm.after` | `chat {model}` (CLIENT) | `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.reasoning.output_tokens`, `agent_tracer.cost_usd` |
+| `llm.before` … `llm.after` | `chat {model}` (CLIENT) | `gen_ai.request.model`, `gen_ai.response.model`, `gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`, `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens`, `gen_ai.usage.reasoning.output_tokens`, `agent_tracer.cost_usd` |
 | `tool.before` … `tool.after` | `execute_tool {tool}` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `error.type` |
 | `parent_call_id` | `parentSpanId` | calls without a parent hang under the root |
 | other events | span events | kind, name and `agent_tracer.seq` only |

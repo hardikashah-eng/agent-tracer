@@ -61,9 +61,9 @@ def diagnose(events, status='unknown', paused=False):
         if e.get('kind') != 'tool.after':
             continue
         later = [s for s in snaps if s['seq'] > e['seq']]
-        if later and not any(m.get('source') == e.get('name') for s in later for m in s.get('payload', {}).get('messages', [])):
+        if later and not any(_attributes_result(m, e) for s in later for m in s.get('payload', {}).get('messages', [])):
             add('unattributed_result_' + str(e['seq']), 'Tool result lacks prompt attribution',
-                'No later captured prompt message attributes its source to this tool name.',
+                'No later captured prompt message attributes its source to this tool result.',
                 'The result may have been omitted, transformed, or captured without provenance metadata.',
                 [e['seq'], later[0]['seq']], ['Inspect prompt assembly and source attribution.', 'Check whether the result was intentionally summarized or unused.'], ['Stable tool-call IDs and complete provenance metadata'], 3)
     findings.sort(key=lambda f: (f['priority'], f['evidence_seqs'][0], f['id']))
@@ -74,3 +74,22 @@ def diagnose(events, status='unknown', paused=False):
                 limitations=['Hypotheses are heuristic, not confirmed root causes or calibrated probabilities.',
                              'Only captured events are analyzed; missing instrumentation can hide failures.',
                              'No LLM, external service checks, automatic remediation, or replay is performed.'])
+
+
+def _attributes_result(message, event):
+    """True when a prompt message attributes its content to this ``tool.after`` event.
+
+    An explicit link decides: ``source_event_seq`` (kept by ``snapshot_context``) must
+    equal the event's seq, else a message ``tool_call_id`` must equal the event's
+    ``call_id``. Only a message with neither link falls back to the tool name, so
+    when one tool runs twice, a prompt that cites the first result no longer hides
+    an unused second one, and a cited result is not flagged for a differing label.
+    """
+    linked_seq = message.get('source_event_seq')
+    if linked_seq is not None:
+        return str(linked_seq) == str(event.get('seq'))
+    linked_call = message.get('tool_call_id')
+    call_id = event.get('call_id') or (event.get('payload') or {}).get('call_id')
+    if linked_call is not None and call_id is not None:
+        return linked_call == call_id
+    return message.get('source') == event.get('name')

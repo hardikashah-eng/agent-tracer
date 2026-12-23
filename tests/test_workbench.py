@@ -151,6 +151,10 @@ def test_trial_api_persists_outcomes_and_rejects_string_boolean():
         assert c.get(f'/api/sessions/{sid}').json()['events'][0]['payload']['pairs']==body['pairs']
         body['pairs'][0]['baseline']='false'
         assert c.post('/api/trials',json=body).status_code==422
+        body['pairs'][0]['baseline']=False
+        body['pairs'][1]['trial_id']=body['pairs'][0]['trial_id']
+        duplicate=c.post('/api/trials',json=body)
+        assert duplicate.status_code==422 and 'unique' in duplicate.json()['detail']
 
 
 def test_timing_metrics_exclude_invalid_values():

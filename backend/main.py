@@ -503,7 +503,10 @@ async def plan(baseline: str, candidate: str):
 @app.post('/api/trials')
 async def trials(req: TrialRequest):
     a, b = get_session(req.baseline_id), get_session(req.candidate_id)
-    report = summarize([p.model_dump() for p in req.pairs])
+    try:
+        report = summarize([p.model_dump() for p in req.pairs])
+    except ValueError as exc:  # duplicate or empty trial IDs: a client error, not a 500
+        raise HTTPException(422, str(exc)) from exc
     s = tracer.create({'analysis': 'paired-trials'})
     s.status = 'completed'
     tracer.emit(s, 'analysis.completed', 'paired-trials', {'baseline_id': a.id, 'candidate_id': b.id,

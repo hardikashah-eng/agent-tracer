@@ -5,13 +5,16 @@ Tooling to debug on going agent sessions
 
 A working FastAPI + WebSocket + React debugger. **Python 3.10+ and Node 20+**.
 
+**Versions:** `agent-tracer --version` prints the one you have (the API's `GET /api/version` and the UI footer show the same);
+[CHANGELOG.md](CHANGELOG.md) says what each release added.
+
 ## Installation and usage guide
 
 See [Getting started](docs/GETTING_STARTED.md) for setup on macOS/Linux/Windows,
 a debugging walkthrough, Python integration, sidecar embedding, potential RCA,
 and troubleshooting.
 
-## Investigation workspace v0.9
+## Investigation workspace
 
 [Run comparison, durable traces, recorded replay, regression export, and infrastructure trials](docs/INVESTIGATION.md) are now available. See the guide for execution boundaries and examples.
 
@@ -108,7 +111,7 @@ The React UI includes a stacked context-growth chart and before/after message di
 
 To integrate a real model call, import `snapshot_context` from `backend.context` and call `snapshot_context(tracer, session, 'model-name', actual_outbound_messages, agent_state)` **after constructing the final prompt and before the provider API call**. Provide stable message IDs, optional `category` and `source` fields for accurate diffs. The demo uses estimated token counts; replace with the model tokenizer/provider usage for precise numbers. Do not capture secrets or sensitive user data without appropriate redaction, access control and retention rules.
 
-## Context Efficiency Analyzer (v0.3)
+## Context Efficiency Analyzer
 
 The React UI now includes a **Context Efficiency Analyzer** beneath the Context Evolution Explorer. It updates as WebSocket events arrive, showing estimated prompt tokens per model call, tool-result share, cumulative prompt size, configurable oversized-tool warnings, disappeared messages, overlapping text, and tool results without attributed inclusion in subsequent prompts. The backend exposes `GET /api/sessions/{id}/efficiency` for structured analysis.
 
@@ -121,14 +124,14 @@ These are **heuristics**, not provider-billed token counts or proof of wasted co
 adds up provider-reported tokens per model and per tool, with reported `cost_usd` or a cost
 inferred from your own price table (`AGENT_TRACER_PRICES`). See [docs/USAGE_COST.md](docs/USAGE_COST.md).
 
-## Context Influence Lab (v0.4)
+## Context Influence Lab
 
 This release adds `GET /api/sessions/{id}/provenance`, which builds an **observed-in-prompt** bipartite graph from captured snapshots, and `POST /api/sessions/{id}/experiments` with `{ "snapshot_seq": 5, "remove_ids": ["tool-0"], "trials": 30, "seed": 7 }`. The React panel lists provenance and runs paired sample ablations. Experiment events are streamed over the existing WebSocket.
 
 **Critical limitation:** the ablation experiment uses a documented deterministic **surrogate policy** with synthetic outcomes, not the actual agent or model. It demonstrates the experiment workflow, not causal influence in a real LLM. To support real replay, implement provider/tool recording, forkable state checkpoints, side-effect isolation, and repeated matched model invocations. Provenance edges show prompt inclusion only. IDs/hashes help distinguish modified content; the graph is in-memory and has no access controls.
 
 
-## v0.5 — Live sidecar and external telemetry
+## Live sidecar and external telemetry
 
 Open **http://localhost:5173/sidecar.html** to use a compact resizable developer panel. Embed it beside your harness using an iframe (example below). The UI offers live event graph, event inspection, context growth, pause/step/resume for cooperative sessions, and session selection.
 
@@ -152,7 +155,7 @@ The standalone Python client is in `backend/external_client.py`. Create an exter
 
 **Security:** The ingest token protects only the two external write endpoints. The other API and WebSocket endpoints remain unauthenticated, so this is a local trusted-development prototype; do not expose it on a shared network or embed it on untrusted origins. Redact sensitive payloads before sending. CORS and iframe framing need production hardening.
 
-## v0.6 — Potential root-cause diagnosis
+## Potential root-cause diagnosis
 
 Click **Diagnose current run** in the debugger or sidecar, or call
 `GET /api/sessions/{id}/diagnosis`. This read-only endpoint works for running,
@@ -269,7 +272,7 @@ Click a call in the flame chart and open **Labels** to mark it correct or wrong,
 name and value (`quality: 0.4`, `root_cause: bad-tool-args`). Labels are stored beside the
 trace; `python -m backend.labels export` writes them as JSON Lines. See [docs/LABELS.md](docs/LABELS.md).
 
-## v1.0 — Harness Advisor (cross-session recommendations)
+## Harness Advisor (cross-session recommendations)
 
 The advisor reads **many** captured sessions and reports where time and input
 tokens go, which work is wasted, which calls keep failing, and **what to change**.
@@ -298,7 +301,7 @@ Design, detectors, the third-party MCP playbook and limitations are in
 offline. Findings are deterministic heuristics; validate top recommendations with
 paired trials before adopting them.
 
-### v1.1 — Judge, dashboard, verification and savings ledger
+### Judge, dashboard, verification and savings ledger
 
 - **Dashboard panel:** the main debugger now has a **Harness Advisor** panel with
   stacked token-budget and latency charts, a per-session turn composition chart
@@ -319,7 +322,7 @@ Details are in [docs/HARNESS_ADVISOR.md](docs/HARNESS_ADVISOR.md) sections 4–7
 `python -m examples.advisor_demo` now also simulates a retry-guard rollout
 (ledger: realized) and a code-mode paired trial (verdict: confirmed).
 
-## v1.2 — ISO 26262 rule pack (evidence checks for agent-written code)
+## ISO 26262 rule pack (evidence checks for agent-written code)
 
 Checks each captured session for the evidence an ISO 26262 process expects
 when an agent changes safety-related code: requirement traceability,
@@ -345,7 +348,7 @@ instrumentation contract and rules are in
 [docs/ISO26262_RULE_PACK.md](docs/ISO26262_RULE_PACK.md); see the
 [sample report](docs/samples/iso26262-report.md).
 
-### v1.3 — Requirement cross-checks and a pre-edit gate
+### Requirement cross-checks and a pre-edit gate
 
 With `--requirements requirements.json` (or `AGENT_TRACER_REQUIREMENTS`), cited
 requirement IDs are checked against a frozen requirements baseline: unknown
@@ -375,7 +378,7 @@ agent-tracer evidence digest pack.json -o sealed.json        # fill integrity.co
 
 See [docs/evidence-pack.md](docs/evidence-pack.md).
 
-## v1.4 — HIL performance gates (PERF rule pack)
+## HIL performance gates (PERF rule pack)
 
 Checks that an agent's change still fits the hardware it runs on. While the
 session runs, each edit gets a **predicted HIL impact** from risky patterns
@@ -418,7 +421,7 @@ and events are in [docs/HIL_PERF_GATES.md](docs/HIL_PERF_GATES.md); the HIL farm
 tool spec is in [docs/HIL_RUNNER_MCP.md](docs/HIL_RUNNER_MCP.md); see the
 [sample report](docs/samples/perf-report.md).
 
-## v1.5 — Running HIL from the agent loop
+## Running HIL from the agent loop
 
 One command takes a change from "the PERF gate says it needs HIL" to a verdict:
 `python -m backend.hil run` reads the working tree from git (uncommitted and
@@ -442,7 +445,7 @@ a mock farm lets you try the loop before the real farm is wired up, and the
 [`hil-loop` skill](skills/hil-loop/SKILL.md) teaches the agent the workflow. See
 [docs/HIL_AGENT_LOOP.md](docs/HIL_AGENT_LOOP.md).
 
-### v1.6 — HIL impact suggestions
+### HIL impact suggestions
 
 `python -m backend.hil suggest` turns each risky pattern the predictor flags
 into ranked remedies (preallocate, ring buffer, lock-free queue, keep data on

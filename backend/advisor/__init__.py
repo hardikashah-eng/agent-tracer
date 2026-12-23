@@ -105,6 +105,10 @@ def analyze_sessions(sessions: list[dict], catalog: dict | None = None, config: 
     total_input = sum(d['token_budget']['total_input_tokens'] for d in decompositions)
     reported = sum(d['token_budget']['reported_input_tokens'] for d in decompositions)
     cached = sum(d['token_budget']['cached_input_tokens'] for d in decompositions)
+    # Cache use counts as reported when a session has a ratio (input and cache both reported, 0 cached included)
+    # or any cached tokens, so a run that reported 0 cached tokens shows 0.0 rather than n/a.
+    cache_reported = any(d['token_budget']['cache_read_ratio'] is not None or d['token_budget']['cached_input_tokens']
+                         for d in decompositions)
     tool_calls = sum(d['tool_calls'] for d in decompositions)
     failed = sum(1 for t in traces for c in t.tool_calls if not c.ok)
     dup = sum(f['metrics']['calls'] - 1 for f in findings if f['detector'] == 'duplicate_fetch')
@@ -120,7 +124,7 @@ def analyze_sessions(sessions: list[dict], catalog: dict | None = None, config: 
     summary = {
         'sessions': len(traces), 'llm_turns': sum(d['llm_turns'] for d in decompositions), 'tool_calls': tool_calls,
         'total_input_tokens': total_input, 'total_output_tokens': sum(d['token_budget']['total_output_tokens'] for d in decompositions),
-        'cache_read_ratio': round(cached / reported, 3) if reported and cached else None,
+        'cache_read_ratio': round(cached / reported, 3) if reported and cache_reported else None,
         'latency_ms': latency, 'token_budget': budget,
         'tool_definitions_by_server': dict(sorted(by_server.items(), key=lambda x: -x[1])),
         'tool_results_by_tool': dict(sorted(by_tool.items(), key=lambda x: -x[1])),

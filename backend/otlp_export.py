@@ -296,11 +296,23 @@ def main(argv=None) -> int:
         print(f'Sent {len(bodies)} sessions ({spans} spans) to {args.endpoint}: HTTP {status}', file=sys.stderr)
     text = json.dumps(document, indent=2)
     if args.output:
-        Path(args.output).write_text(text, encoding='utf-8')
+        if not _write_output(Path(args.output), text):
+            return 2
         print(f'Wrote {len(bodies)} sessions ({spans} spans) to {args.output}', file=sys.stderr)
     elif not args.endpoint:
         sys.stdout.write(text + '\n')
     return 0
+
+
+def _write_output(path: Path, text: str) -> bool:
+    """Write -o, creating missing parent directories; report an OSError instead of raising it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    except OSError as exc:
+        print(f'error: cannot write OTLP/JSON to {path}: {exc}', file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == '__main__':

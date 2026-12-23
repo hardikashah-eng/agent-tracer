@@ -215,11 +215,23 @@ def main(argv=None) -> int:
             sessions_store.close()
         text = ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in export_rows(labels, sessions))
     if args.output:
-        Path(args.output).write_text(text, encoding='utf-8')
+        if not _write_output(Path(args.output), text):
+            return 2
         print(f'Wrote {len(labels)} labels to {args.output}', file=sys.stderr)
     else:
         sys.stdout.write(text)
     return 0
+
+
+def _write_output(path: Path, text: str) -> bool:
+    """Write -o, creating missing parent directories; report an OSError instead of raising it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    except OSError as exc:
+        print(f'error: cannot write labels to {path}: {exc}', file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == '__main__':

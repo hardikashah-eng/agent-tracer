@@ -152,8 +152,14 @@ class Tracer:
         if not hit: return
         s.paused = True; s.status = 'paused'; s.resume_event.clear()
         self.emit(s, 'debug.paused', name, {'reason': 'breakpoint' if self.matches(s, kind, name, payload) else 'step', 'at': kind})
-        await s.resume_event.wait()
-        s.paused = False; s.status = 'running'
+        try:
+            await s.resume_event.wait()
+        finally:
+            # A run cancelled while paused is no longer paused either; without this the
+            # snapshot and WebSocket kept reporting paused=True after agent.cancelled.
+            s.paused = False
+            if s.status == 'paused':
+                s.status = 'running'
         self.emit(s, 'debug.resumed', name)
 
     def command(self, s: Session, action: str):

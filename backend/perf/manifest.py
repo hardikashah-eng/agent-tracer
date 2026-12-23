@@ -45,34 +45,107 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
-def _read(source):
+def _read(source, kind: str) -> tuple[object, str]:
+    """Parsed JSON and a label for error messages (the file path, or ``kind`` for in-memory objects)."""
     if source is None:
-        return {}
-    if isinstance(source, dict):
-        return source
-    return json.loads(Path(source).read_text(encoding='utf-8'))
+        return {}, kind
+    if not isinstance(source, (str, Path)):
+        return source, kind
+    try:
+        return json.loads(Path(source).read_text(encoding='utf-8')), str(source)
+    except ValueError as exc:
+        raise ValueError(f'{source}: not valid JSON ({exc})') from exc
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _require(ok: bool, label: str, field: str, expected: str) -> None:
+    if not ok:
+        raise ValueError(f'{label}: {field} must be {expected}')
+
+
+def _require_strings(value, label: str, field: str, non_empty: bool = False) -> None:
+    ok = isinstance(value, list) and all(isinstance(v, str) for v in value) and (bool(value) or not non_empty)
+    _require(ok, label, field, ('a non-empty ' if non_empty else 'a ') + 'list of strings')
+
+
+def _require_numbers(value, label: str, field: str, keys=None) -> None:
+    _require(isinstance(value, dict), label, field, 'an object')
+    for key in keys if keys is not None else value:
+        _require(_is_number(value.get(key)), label, f'{field}.{key}', 'a number')
+
+
+def _validate_manifest(raw, label: str) -> None:
+    """Reject shapes the scorer and checker would crash on, naming the file and field."""
+    _require(isinstance(raw, dict), label, 'the perf manifest', f'a JSON object, not {type(raw).__name__}')
+    tasks = raw.get('tasks', [])
+    _require(isinstance(tasks, list), label, 'tasks', 'a list')
+    for i, task in enumerate(tasks):
+        field = f'tasks[{i}]'
+        _require(isinstance(task, dict), label, field, 'an object')
+        if not task.get('name') or not task.get('paths'):
+            raise ValueError(f'{label}: {field}: each task needs a name and at least one path pattern')
+        _require(isinstance(task['name'], str), label, f'{field}.name', 'a string')
+        _require_strings(task['paths'], label, f'{field}.paths', non_empty=True)
+        if 'scenarios' in task:
+            _require_strings(task['scenarios'], label, f'{field}.scenarios')
+        if 'budgets' in task:
+            _require(isinstance(task['budgets'], dict), label, f'{field}.budgets', 'an object')
+    for key in ('smoke_scenarios', 'target_hardware', 'protected_paths', 'higher_is_better', 'full_suite_paths'):
+        if key in raw:
+            _require_strings(raw[key], label, key)
+    for key in ('regression_threshold', 'low_headroom', 'hot_share'):
+        if key in raw:
+            _require(_is_number(raw[key]), label, key, 'a number')
+    if 'hot_share' in raw:
+        _require(raw['hot_share'] > 0, label, 'hot_share', 'greater than 0')
+    if 'metric_thresholds' in raw:
+        _require_numbers(raw['metric_thresholds'], label, 'metric_thresholds')
+    for key in ('tiers', 'repetitions'):
+        if key in raw:
+            _require(isinstance(raw[key], dict), label, key, 'an object')
+            for sub in ('medium', 'high'):
+                if sub in raw[key]:
+                    _require(_is_number(raw[key][sub]), label, f'{key}.{sub}', 'a number')
+
+
+def _validate_profile(raw, label: str) -> None:
+    _require(isinstance(raw, dict), label, 'the baseline profile', f'a JSON object, not {type(raw).__name__}')
+    tasks = raw.get('tasks', {})
+    _require(isinstance(tasks, dict), label, 'tasks', 'an object keyed by task name')
+    for name, entry in tasks.items():
+        field = f'tasks.{name}'
+        _require(entry is None or isinstance(entry, dict), label, field, 'an object')
+        for key in ('metrics', 'functions'):
+            value = (entry or {}).get(key)
+            _require(value is None or isinstance(value, dict), label, f'{field}.{key}', 'an object')
+        for fn, share in ((entry or {}).get('functions') or {}).items():
+            _require(_is_number(share), label, f'{field}.functions.{fn}', 'a number (share of task time)')
 
 
 def load_perf_manifest(source=None) -> dict:
-    manifest = _merge(DEFAULT_PERF_MANIFEST, _read(source))
+    raw, label = _read(source, 'perf manifest')
+    _validate_manifest(raw, label)
+    manifest = _merge(DEFAULT_PERF_MANIFEST, raw)
     names = set()
     for task in manifest['tasks']:
-        if not task.get('name') or not task.get('paths'):
-            raise ValueError('Each task needs a name and at least one path pattern')
         if task['name'] in names:
-            raise ValueError(f"Duplicate task {task['name']}")
+            raise ValueError(f"{label}: duplicate task {task['name']}")
         names.add(task['name'])
         task.setdefault('scenarios', [])
         task.setdefault('budgets', {})
     tiers = manifest['tiers']
     if not 0 < tiers['medium'] < tiers['high'] <= 1:
-        raise ValueError('tiers must satisfy 0 < medium < high <= 1')
+        raise ValueError(f'{label}: tiers must satisfy 0 < medium < high <= 1')
     return manifest
 
 
 def load_profile(source=None) -> dict:
     """Baseline profile: {"build", "rig", "tasks": {name: {"metrics": {...}, "functions": {fn: share}}}}."""
-    profile = _read(source)
+    profile, label = _read(source, 'baseline profile')
+    _validate_profile(profile, label)
     profile.setdefault('tasks', {})
     return profile
 

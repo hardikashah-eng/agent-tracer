@@ -29,12 +29,14 @@ class TelemetryClient:
         })
 
     def tool(self, name, arguments, function, *, parent_call_id=None):
-        """Record a live tool invocation; only call from your live harness, never replay."""
+        """Record a tool invocation. Inside `backend.cassette.record()` / `replay()` the result is
+        recorded to, or served from, the cassette (docs/REPLAY.md); otherwise `function` runs live."""
         import uuid
+        from .cassette import call_tool
         cid = uuid.uuid4().hex
         self.emit('tool.before', name, {'arguments': arguments}, call_id=cid, parent_call_id=parent_call_id)
         try:
-            result = function(**arguments)
+            result = call_tool(name, function, arguments)
         except Exception as exc:
             self.emit('tool.error', name, {'error': str(exc), 'error_type': type(exc).__name__, 'success': False}, call_id=cid)
             raise

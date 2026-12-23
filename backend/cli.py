@@ -82,6 +82,11 @@ def build_parser():
     parser = argparse.ArgumentParser(prog='agent-tracer', description='Live debugger and trace analyzer for AI agents.')
     parser.add_argument('--version', action='version', version=f'%(prog)s {version()}')
     sub = parser.add_subparsers(dest='command', required=True)
+    # Listed for --help only; main() hands these to backend.cassette (docs/REPLAY.md).
+    for name, help_text in (('record', 'run an agent and record its model and tool calls (`record -- python agent.py`)'),
+                            ('replay', 'run an agent offline on a recording (`replay RUN_ID -- python agent.py`)'),
+                            ('cassette', 'show a recording, or build one from a captured trace')):
+        sub.add_parser(name, help=help_text, add_help=False)
     for name, help_text in (('open', 'start the server and open the UI in a browser'),
                             ('serve', 'start the server without opening a browser')):
         cmd = sub.add_parser(name, help=help_text)
@@ -116,6 +121,9 @@ def main(argv=None, *, run=None, opener=webbrowser.open, free=port_free, env=Non
     if argv[:1] == ['evidence']:
         from .evidence.__main__ import main as evidence_main
         return evidence_main(argv[1:], prog='agent-tracer evidence')
+    if argv[:1] in (['record'], ['replay'], ['cassette']):
+        from .cassette.__main__ import main as cassette_main
+        return cassette_main(argv, prog='agent-tracer')
     args = build_parser().parse_args(argv)
     if not is_loopback(args.host) and not args.allow_remote:
         raise SystemExit('agent-tracer: the server has no authentication; '

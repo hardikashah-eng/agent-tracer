@@ -21,6 +21,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -243,6 +244,27 @@ def post(document: dict, endpoint: str, headers: dict | None = None, timeout=10.
         return response.status
 
 
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+def parse_headers(values) -> dict:
+    """Turn repeated ``--header NAME=VALUE`` arguments into a dict.
+
+    Raises ValueError for an argument with no ``=`` or with a name that is not a valid
+    HTTP header name (a curl-style ``Name: value`` lands here), instead of dropping it and
+    sending the export without, say, its Authorization header. The message names the
+    argument by position only, so a token in it is never echoed to the terminal.
+    """
+    headers = {}
+    for number, value in enumerate(values, 1):
+        name, sep, text = value.partition('=')
+        if not sep or not _HEADER_NAME.fullmatch(name):
+            raise ValueError(f'--header #{number} is not NAME=VALUE with a valid header name '
+                             f'(write e.g. --header "Authorization=Bearer $TOKEN", not "Authorization: ...")')
+        headers[name] = text
+    return headers
+
+
 def _default_db():
     if os.environ.get('AGENT_TRACER_DB'):
         return os.environ['AGENT_TRACER_DB']
@@ -287,7 +309,10 @@ def main(argv=None) -> int:
                                 max_content_chars=max(0, args.max_content_chars))
     spans = sum(len(s['spans']) for r in document['resourceSpans'] for s in r['scopeSpans'])
     if args.endpoint:
-        headers = dict(h.split('=', 1) for h in args.header if '=' in h)
+        try:
+            headers = parse_headers(args.header)
+        except ValueError as exc:
+            parser.error(str(exc))
         try:
             status = post(document, args.endpoint, headers)
         except (OSError, ValueError, urllib.error.URLError) as exc:

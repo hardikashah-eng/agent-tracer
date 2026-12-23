@@ -50,7 +50,7 @@ def test_linked_approved_requirement_passes_with_digest():
     report = check(full())
     assert report['verdict'] == 'pass', report['findings']
     assert report['requirements'] == [{'id': 'SWR-1', 'known': True, 'status': 'Approved', 'approved': True, 'asil': 'B',
-                                       'components': ['brake'], 'title': None}]
+                                       'asil_decomposed_from': None, 'components': ['brake'], 'title': None}]
     assert report['evidence']['requirements_digest'] == load_baseline(BASELINE).digest
     assert 'SWR-1 (Approved, ASIL B)' in __import__('backend.safety', fromlist=['to_markdown']).to_markdown(report)
 

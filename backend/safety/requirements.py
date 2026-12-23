@@ -23,7 +23,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .manifest import asil_rank
+from .manifest import parse_asil
 
 DEFAULT_APPROVED = ('approved', 'baselined', 'released', 'accepted', 'verified', 'done')
 
@@ -39,8 +39,8 @@ class Baseline:
                 raise ValueError('Each requirement needs an id')
             item = dict(raw)
             if item.get('asil') not in (None, ''):
-                item['asil'] = str(item['asil']).upper().replace('ASIL', '').strip(' -_') or 'QM'
-                asil_rank(item['asil'])
+                item['asil_label'] = str(item['asil']).strip()
+                item['asil'], item['asil_decomposed_from'] = parse_asil(item['asil'])
             else:
                 item['asil'] = None
             comps = item.get('component', item.get('components'))

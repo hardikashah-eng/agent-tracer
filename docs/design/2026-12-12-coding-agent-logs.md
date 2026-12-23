@@ -61,6 +61,8 @@ Mapping, Claude Code (one JSON record per line):
 | assistant lines sharing `message.id` | one `llm.before`/`llm.after`, `call_id` = message id; usage merged, not summed |
 | `tool_use` block | `tool.before`, `parent_call_id` = message id |
 | `tool_result` (`is_error`) | `tool.after` or `tool.error` with a bounded `result` preview |
+| text beside `tool_result` in one user record | `user.message` placed after the result it follows |
+| `[Request interrupted by user…]` text | `turn.aborted` (never the goal) |
 | `isCompactSummary` | `context.compacted` |
 | `isSidechain` | `sidechain: true` on the call |
 

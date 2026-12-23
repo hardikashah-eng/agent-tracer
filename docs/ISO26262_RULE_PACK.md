@@ -207,6 +207,9 @@ The rules above run after the session. The pre-edit gate stops the problem
 before it happens: an edit to code at or above `blocking_asil` is refused
 unless the session cites a requirement that exists, is approved and is
 allocated to that component (with a baseline), or at least cites one (without).
+Below `blocking_asil` (QM and unmapped files by default) the edit is allowed;
+if no requirement ID is cited, the gate returns a warning saying the session
+check will report the edit as untraced (TRACE-001).
 
 **Claude Code hook.** In the project's `.claude/settings.json`:
 

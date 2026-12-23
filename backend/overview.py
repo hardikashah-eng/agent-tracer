@@ -94,8 +94,9 @@ def summarize_session(body: dict) -> dict:
             cost += p['cost_usd']
     starts = Counter((e.get('kind', '').split('.')[0], e.get('call_id')) for e in events
                      if e.get('kind') in ('llm.before', 'tool.before') and e.get('call_id'))
+    # An importer's `.incomplete` marker closes the record of a call but means it never finished.
     ends = {(e.get('kind', '').split('.')[0], e.get('call_id')) for e in events
-            if e.get('kind', '').startswith(('llm.', 'tool.')) and not e.get('kind', '').endswith('.before')}
+            if e.get('kind', '').startswith(('llm.', 'tool.')) and not e.get('kind', '').endswith(('.before', '.incomplete'))}
     open_calls = sum(1 for key in starts if key not in ends)
     status = body.get('status') or 'unknown'
     row = {

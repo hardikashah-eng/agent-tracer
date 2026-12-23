@@ -178,9 +178,14 @@ def _failed(event):
             or p.get('success') is False or p.get('status') in ('error', 'failed'))
 
 
+def _incomplete(event):
+    """An importer's `.incomplete` marker: the log ended while this call was still running."""
+    return bool(event) and str(event.get('kind', '')).endswith('.incomplete')
+
+
 def _duration(call):
     s, e = call['start'], call['end']
-    if s and e and isinstance(s.get('ts'), (int, float)) and isinstance(e.get('ts'), (int, float)):
+    if s and e and not _incomplete(e) and isinstance(s.get('ts'), (int, float)) and isinstance(e.get('ts'), (int, float)):
         return max(0.0, (e['ts'] - s['ts']) * 1000)
     return None
 
@@ -240,7 +245,7 @@ def session_usage(events: list, prices: list[dict] | None = None, session_id: st
                     cost, source, price_match = inferred, 'inferred', price['match']
             calls.append({'family': family, 'name': (start or end).get('name'), 'model': model,
                           'call_id': (start or end).get('call_id'), 'start_seq': start and start.get('seq'),
-                          'end_seq': end and end.get('seq'), 'open': end is None, 'failed': _failed(end),
+                          'end_seq': end and end.get('seq'), 'open': end is None or _incomplete(end), 'failed': _failed(end),
                           'usage': usage, 'has_usage': has_usage, 'cost_usd': cost, 'cost_source': source,
                           'price_match': price_match, 'duration_ms': _duration(pair)})
     calls.sort(key=lambda c: (c['start_seq'] or c['end_seq'] or 0))

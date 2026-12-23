@@ -55,12 +55,19 @@ def _num(value):
 
 
 def format_duration(seconds) -> str:
-    if seconds is None:
+    """250ms, 12.3s, 1m 15s or 1h 02m. Rounds before picking the unit, so 0.9996 reads 1.0s, not 1000ms.
+
+    A negative value (a start stamped ahead of this clock) reads 0ms; a missing or non-finite one reads -.
+    """
+    if _num(seconds) is None:
         return '-'
-    if seconds < 1:
-        return f'{seconds * 1000:.0f}ms'
-    if seconds < 60:
-        return f'{seconds:.1f}s'
+    seconds = max(0.0, seconds)
+    millis = round(seconds * 1000)
+    if millis < 1000:
+        return f'{millis}ms'
+    tenths = round(seconds, 1)
+    if tenths < 60:
+        return f'{tenths:.1f}s'
     minutes, secs = divmod(int(round(seconds)), 60)
     if minutes < 60:
         return f'{minutes}m {secs:02d}s'

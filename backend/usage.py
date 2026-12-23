@@ -344,13 +344,16 @@ def _default_db():
 
 
 def _read_bodies(inputs, db, session_ids):
+    # Same file formats as the safety CLI, a bare event list included; that loader raises ValueError otherwise.
+    from .advisor.model import load_sessions
     bodies = []
     for path in inputs:
         obj = json.loads(Path(path).read_text(encoding='utf-8'))
-        items = obj if isinstance(obj, list) else obj.get('sessions', [obj]) if isinstance(obj, dict) else []
-        for i, item in enumerate(items):
-            if isinstance(item, dict):
-                bodies.append({'id': item.get('id') or f'{Path(path).stem}-{i}', 'events': item.get('events', [])})
+        sessions = load_sessions(obj)
+        bare = isinstance(obj, list) and len(sessions) == 1 and sessions[0]['events'] is obj
+        for i, item in enumerate(sessions):
+            sid = Path(path).stem if bare else item.get('id') or f'{Path(path).stem}-{i}'
+            bodies.append({'id': sid, 'events': item.get('events') or []})
     if db:
         from .storage import SQLiteStore
         store = SQLiteStore(db)
@@ -380,7 +383,12 @@ def main(argv=None) -> int:
         prices = load_prices(args.prices) if args.prices else configured_prices()
     except ValueError as exc:
         parser.error(str(exc))
-    report = sessions_usage(_read_bodies(args.inputs, db, set(args.session)), prices)
+    try:
+        bodies = _read_bodies(args.inputs, db, set(args.session))
+    except (OSError, ValueError) as exc:
+        print(f'error: {exc}', file=sys.stderr)
+        return 2
+    report = sessions_usage(bodies, prices)
     text = json.dumps(report, indent=2, default=str) if args.format == 'json' else to_markdown(report)
     if args.output:
         Path(args.output).write_text(text, encoding='utf-8')

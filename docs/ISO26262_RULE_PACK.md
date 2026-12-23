@@ -59,7 +59,9 @@ report = check_session({'id': 's1', 'events': events}, load_manifest('safety.jso
 report['verdict']   # pass | pending_review | fail | no_code_changes
 ```
 
-See the [sample report](samples/iso26262-report.md).
+See the [sample report](samples/iso26262-report.md). New to the pack? The
+[walkthrough](SAFETY_HIL_WALKTHROUGH.md) goes from a clone to this report, a
+CI gate and a refused edit in about 15 minutes, with commands CI runs.
 
 ## Manifest
 

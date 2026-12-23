@@ -30,6 +30,27 @@ def score_diff(diff: str, manifest, profile=None, calibration=None, functions: d
     return {'impact': impact, 'plan': hil_plan(impact, manifest, edits)}
 
 
+def _read_calibration(path: str) -> dict:
+    """Calibration ledger from a file, rejecting shapes ``calibration_factor`` would crash on."""
+    try:
+        ledger = json.loads(Path(path).read_text(encoding='utf-8'))
+    except ValueError as exc:
+        raise ValueError(f'{path}: not valid JSON ({exc})') from exc
+    if not isinstance(ledger, dict):
+        raise ValueError(f'{path}: the calibration ledger must be a JSON object, not {type(ledger).__name__}')
+    patterns = ledger.get('patterns')
+    if patterns is not None and not isinstance(patterns, dict):
+        raise ValueError(f'{path}: patterns must be an object keyed by pattern id')
+    for pattern_id, entry in (patterns or {}).items():
+        if entry is not None and not isinstance(entry, dict):
+            raise ValueError(f'{path}: patterns.{pattern_id} must be an object')
+        for key in ('confirmed', 'flagged'):
+            value = (entry or {}).get(key, 0)
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                raise ValueError(f'{path}: patterns.{pattern_id}.{key} must be a number')
+    return ledger
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='python -m backend.perf.plan', description='Predict HIL impact of a diff and plan HIL scope.')
     parser.add_argument('--diff', required=True, help='Unified diff or "*** Update File:" patch; "-" reads stdin')
@@ -39,7 +60,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         diff = sys.stdin.read() if args.diff == '-' else Path(args.diff).read_text(encoding='utf-8')
-        calibration = json.loads(Path(args.calibration).read_text(encoding='utf-8')) if args.calibration else None
+        calibration = _read_calibration(args.calibration) if args.calibration else None
         result = score_diff(diff, args.manifest, args.profile, calibration)
     except (OSError, ValueError) as exc:
         print(f'error: {exc}', file=sys.stderr)

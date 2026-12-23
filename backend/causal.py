@@ -40,16 +40,21 @@ def sample_decision(messages, rng):
 def experiment(snapshot, remove_ids, trials=30, seed=7):
     if not 1 <= trials <= 500: raise ValueError('trials must be between 1 and 500')
     messages = snapshot['payload']['messages']
+    # Compare ids as strings everywhere: snapshots may carry numeric ids while
+    # callers (the HTTP API) send strings. Mixing the two silently removed
+    # nothing and skipped the system/developer guard.
+    remove_ids = [str(r) for r in remove_ids]
+    remove = set(remove_ids)
     ids = {str(m['id']) for m in messages}
-    missing = set(remove_ids) - ids
+    missing = remove - ids
     if missing: raise ValueError(f'Unknown message IDs: {sorted(missing)}')
-    if any(m['role'] in ('system', 'developer') for m in messages if m['id'] in remove_ids):
+    if any(m['role'] in ('system', 'developer') for m in messages if str(m['id']) in remove):
         raise ValueError('Removing system/developer instructions is disabled in this demo')
     original = []; altered = []
     for i in range(trials):
         # Paired seeds remove one source of variance between conditions.
         original.append(sample_decision(messages, random.Random(seed + i)))
-        altered.append(sample_decision([m for m in messages if m['id'] not in remove_ids], random.Random(seed + i)))
+        altered.append(sample_decision([m for m in messages if str(m['id']) not in remove], random.Random(seed + i)))
     base = sum(x['success'] for x in original) / trials
     variant = sum(x['success'] for x in altered) / trials
     return {'snapshot_seq': snapshot['seq'], 'removed_ids': remove_ids, 'trials': trials, 'seed': seed, 'baseline_success': base, 'variant_success': variant, 'delta': base - variant, 'baseline_actions': {a:sum(x['action']==a for x in original) for a in ('fix_timeout','investigate')}, 'variant_actions': {a:sum(x['action']==a for x in altered) for a in ('fix_timeout','investigate')}, 'mode': 'deterministic_surrogate', 'warning': 'Demonstration only: deterministic surrogate, not a real agent/model replay. Success is synthetic.'}

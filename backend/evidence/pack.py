@@ -121,14 +121,26 @@ def _version_errors(pack: dict) -> list[str]:
 
 
 def _when(value):
+    """An ordering key for an RFC 3339 date-time, or None when ``value`` is not one.
+
+    The key is ``(instant, leap, fraction)``. RFC 3339 (and so the schema's ``date-time`` format)
+    allows a leap second, ``:60``, which ``datetime`` cannot hold. A leap second sorts after every
+    instant of its ``:59`` second and before the next minute: its instant is the last microsecond
+    of ``:59``, ``leap`` is 1, and ``fraction`` keeps its own microseconds so two readings inside
+    one leap second still order. Any other time is ``(instant, 0, 0)``.
+    """
     if not isinstance(value, str) or not is_date_time(value):
         return None
     # Python 3.10's fromisoformat wants "+00:00" for Z and exactly 6 fractional digits.
     text = re.sub(r'\.([0-9]+)', lambda m: '.' + m.group(1)[:6].ljust(6, '0'), value.upper().replace('Z', '+00:00'))
+    text, leap = re.subn(r'(T[0-9]{2}:[0-9]{2}:)60', r'\g<1>59', text)
     try:
-        return datetime.fromisoformat(text)
+        when = datetime.fromisoformat(text)
     except ValueError:
         return None
+    if leap:
+        return when.replace(microsecond=999999), 1, when.microsecond
+    return when, 0, 0
 
 
 def _order_errors(items, start: str, end: str, where: str) -> list[str]:

@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {CATEGORIES, LATENCY, STATUS, fmt, fmtMs, groupLevers, ledgerFor, planFor, segments, sortTools, ticks, turnColumns, waterfall} from './advisorView.js';
+import {CATEGORIES, LATENCY, STATUS, fmt, fmtMs, fmtRelChange, groupLevers, ledgerFor, planFor, segments, sortTools, ticks, turnColumns, waterfall} from './advisorView.js';
 import './advisor.css';
 
 const Badge = ({status}) => {
@@ -70,7 +70,7 @@ function Plan({plan}) {
     <p><b>Tag sessions with</b></p><pre>{JSON.stringify(plan.tagging, null, 2)}</pre>
     <p className="adv-muted">Tasks to start with: {plan.design.tasks.slice(0, 8).join(', ')}</p>
     {plan.result && <div className="adv-result"><Badge status={plan.result.verdict}/> {plan.result.pairs_observed} pairs
-      {plan.result.mean_delta !== undefined && <> · mean change {fmt(plan.result.mean_delta)} ({Math.round(plan.result.relative_change * 100)}%) · 95% CI {fmt(plan.result.ci95[0])} to {fmt(plan.result.ci95[1])}</>}
+      {plan.result.mean_delta !== undefined && <> · mean change {fmt(plan.result.mean_delta)} ({fmtRelChange(plan.result.relative_change)}) · 95% CI {fmt(plan.result.ci95[0])} to {fmt(plan.result.ci95[1])}</>}
       <div className="adv-muted">{plan.result.explanation}</div></div>}
   </div>;
 }

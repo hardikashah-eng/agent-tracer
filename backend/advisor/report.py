@@ -122,8 +122,11 @@ def _md_extras(report: dict) -> list[str]:
                       f"- **Tasks to start with:** {', '.join(p['design']['tasks'][:8])}"]
             res = p.get('result')
             if res:
+                # relative_change is None when the baseline mean is 0 (e.g. no tool failures in the baseline arm).
+                rel = res.get('relative_change')
+                rel = f'{rel:+.0%}' if rel is not None else 'relative change n/a: baseline mean is 0'
                 detail = (f"mean change {_fmt(res['mean_delta'])} (95% CI {_fmt(res['ci95'][0])} to {_fmt(res['ci95'][1])}, "
-                          f"{res['relative_change']:+.0%}) over {res['pairs_observed']} pairs" if 'mean_delta' in res
+                          f"{rel}) over {res['pairs_observed']} pairs" if 'mean_delta' in res
                           else f"{res['pairs_observed']} pairs")
                 lines.append(f"- **Result: {res['verdict'].upper()}** — {detail}. {res['explanation']}")
             lines.append('')

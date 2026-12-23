@@ -103,3 +103,11 @@ export function planFor(report, recId) {
 export function ledgerFor(report, recId) {
   return (report?.ledger?.entries || []).filter(e => e.recommendation_id === recId);
 }
+
+// Signed relative change of a verification result ("-12%"). The backend sends null when the
+// baseline mean is 0, where a ratio is undefined; show that instead of a misleading "0%".
+export function fmtRelChange(v) {
+  if (!finite(v)) return 'n/a: baseline mean is 0';
+  const p = Math.round(v * 100);
+  return (p > 0 ? '+' : '') + p + '%';
+}

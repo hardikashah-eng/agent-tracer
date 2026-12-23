@@ -169,19 +169,42 @@ class _StreamProxy:
         return getattr(self._stream, item)
 
 
-def _wrap(original, recorder):
+def _is_async(original):
+    """True for an async create(), also behind a plain decorator.
+
+    The OpenAI and Anthropic SDKs decorate their async create() with a synchronous
+    functools.wraps wrapper (required_args), so inspect.iscoroutinefunction() is False
+    on the decorated method; follow __wrapped__ to the function that does the work.
+    """
     if inspect.iscoroutinefunction(original):
+        return True
+    try:
+        return inspect.iscoroutinefunction(inspect.unwrap(original))
+    except ValueError:  # a __wrapped__ cycle
+        return False
+
+
+def _wrap(original, recorder):
+    async def settle(call_id, name, kwargs, pending):
+        try:
+            result = await pending
+        except Exception as exc:
+            recorder.fail(call_id, name, exc)
+            raise
+        if kwargs.get('stream') is True:
+            return _StreamProxy(result, recorder, call_id, name)
+        recorder.finish(call_id, name, result)
+        return result
+
+    if _is_async(original):
         async def async_wrapper(*args, **kwargs):
             call_id, name = recorder.start(kwargs)
             try:
-                result = await original(*args, **kwargs)
+                pending = original(*args, **kwargs)
             except Exception as exc:
                 recorder.fail(call_id, name, exc)
                 raise
-            if kwargs.get('stream') is True:
-                return _StreamProxy(result, recorder, call_id, name)
-            recorder.finish(call_id, name, result)
-            return result
+            return await settle(call_id, name, kwargs, pending)
         wrapper = async_wrapper
     else:
         def wrapper(*args, **kwargs):
@@ -191,6 +214,10 @@ def _wrap(original, recorder):
             except Exception as exc:
                 recorder.fail(call_id, name, exc)
                 raise
+            if inspect.isawaitable(result):
+                # An async create() hidden behind a decorator we could not see through:
+                # record when the caller awaits it, not now.
+                return settle(call_id, name, kwargs, result)
             if kwargs.get('stream') is True:
                 return _StreamProxy(result, recorder, call_id, name)
             recorder.finish(call_id, name, result)

@@ -133,7 +133,7 @@ def decompose(trace: SessionTrace, catalog: dict | None = None) -> dict:
     for c in trace.llm_calls:
         timeline.append({'kind': 'llm', 'name': c.name, 'seq': c.seq,
                          'start_ms': round((c.start_ts - origin) * 1000, 1) if origin is not None and c.start_ts is not None else None,
-                         'duration_ms': c.duration_ms, 'upstream_ms': None, 'ok': True, 'transport': 'model',
+                         'duration_ms': c.duration_ms, 'upstream_ms': None, 'ok': c.ok, 'transport': 'model',
                          'input_tokens': c.input_tokens})
     for c in trace.tool_calls:
         timeline.append({'kind': 'tool', 'name': c.name, 'seq': c.seq,

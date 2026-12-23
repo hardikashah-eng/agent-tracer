@@ -208,7 +208,8 @@ def usage_report(session_id: list[str] | None = Query(default=None)):
 def _advisor_body(s):
     return {'id': s.id, 'status': s.status, 'events': copy.deepcopy(s.events), 'metadata': s.metadata}
 
-ledger_store = SQLiteLedger(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3'))
+from .storage import open_labels, open_ledger  # noqa: E402  (SQLite or Postgres, like the tracer's store)
+ledger_store = open_ledger(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3'))
 judge_cache: dict = {}
 
 def _chosen_sessions(session_id):
@@ -397,7 +398,7 @@ async def command(sid: str, cmd: Command):
     tracer.persist(s)
     return snapshot(s)
 
-label_store = SQLiteLabels(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3'))
+label_store = open_labels(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer.sqlite3'))
 
 class LabelRequest(BaseModel):
     name: str

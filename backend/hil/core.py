@@ -234,8 +234,7 @@ def _finish(project: Project, state: State, data: dict, job: dict, result: dict,
             cal = record_remedy(cal, applied['remedy'], confirmed=True)
     cal_path = project.path(project.config.get('calibration'))
     if cal_path and project.config.get('update_calibration', True) and cal and cal != calibration:
-        cal_path.parent.mkdir(parents=True, exist_ok=True)
-        cal_path.write_text(json.dumps(cal, indent=2), encoding='utf-8')
+        _write_calibration(cal_path, cal)
     state.save(data)
 
 
@@ -369,6 +368,22 @@ def summarize(out: dict, info: dict | None = None) -> str:
     return '\n'.join(lines)
 
 
+def _write_calibration(path, calibration: dict) -> None:
+    """Replace the calibration ledger in one step, so a crash or a full disk mid-write leaves the old ledger.
+
+    ``Path.write_text`` truncates the file before writing; an interrupted write left an empty or cut-off
+    ledger that every later check, run and suggest then failed to parse.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    try:
+        tmp.write_text(json.dumps(calibration, indent=2), encoding='utf-8')
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _latest_profile_diff(data: dict, build: str) -> list:
     done = [j for j in data['jobs'].values() if j['status'] == 'done']
     same = [j for j in done if j['build'] == build]
@@ -393,8 +408,7 @@ def suggest(project: Project, *, llm: bool = False, client=None, top: int = 2, m
                                                         'resolved': False})
         cal_path = project.path(project.config.get('calibration'))
         if cal_path:
-            cal_path.parent.mkdir(parents=True, exist_ok=True)
-            cal_path.write_text(json.dumps(record_remedy(calibration, applied, applied=True), indent=2), encoding='utf-8')
+            _write_calibration(cal_path, record_remedy(calibration, applied, applied=True))
         state.save(data)
         return {'status': 'recorded', 'code': 0, 'remedy': applied, 'tasks': tasks,
                 'summary': f"Recorded remedy {applied} for {', '.join(tasks) or 'this change'}. The next HIL result "

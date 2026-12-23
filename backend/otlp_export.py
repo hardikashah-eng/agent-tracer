@@ -86,6 +86,9 @@ def _usage(payload: dict) -> dict:
         'gen_ai.usage.output_tokens': _num(u.get('output'), u.get('output_tokens'), u.get('completion_tokens')),
         'gen_ai.usage.cache_read.input_tokens': _num(u.get('cached'), u.get('cached_input'),
                                                      u.get('cache_read_input_tokens'), details.get('cached_tokens')),
+        # Anthropic prompt-cache writes; the importers, auto-instrumentation and OTLP import keep them
+        'gen_ai.usage.cache_creation.input_tokens': _num(u.get('cache_creation_input_tokens'),
+                                                         u.get('cache_write_input_tokens'), u.get('cache_write')),
         'gen_ai.usage.reasoning.output_tokens': _num(u.get('reasoning'), u.get('reasoning_tokens'),
                                                      out_details.get('reasoning_tokens')),
     }

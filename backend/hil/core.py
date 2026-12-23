@@ -50,6 +50,11 @@ def check(project: Project) -> dict:
     return {'build_id': snap['build_id'], 'head': snap['head'], 'base': snap['base'], 'diff': snap['diff'], **scored}
 
 
+def _covers(job: dict, plan: dict) -> bool:
+    """Did this job run every scenario the current plan asks for? A recalibrated plan can grow for the same build."""
+    return set(plan['scenarios']) <= set(job['plan']['scenarios'])
+
+
 def _key(build: str, plan: dict) -> str:
     raw = json.dumps([build, sorted(plan['scenarios']), plan['repetitions']])
     return hashlib.sha256(raw.encode('utf-8')).hexdigest()[:16]
@@ -90,7 +95,7 @@ def run(project: Project, *, background: bool = False, force: bool = False, time
     _record_plan(rec, data, info)
     plan = info['plan']
     passed = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and j['status'] == 'done'
-              and j['verdict'] == 'pass' and not force]
+              and j['verdict'] == 'pass' and not force and _covers(j, plan)]
     if passed:  # this exact content already passed HIL, even if a recalibrated plan would now ask for less
         state.save(data)
         return _outcome('pass', 0, info, job=passed[-1], reused=True, rec=rec)
@@ -275,16 +280,15 @@ def gate(project: Project) -> dict:
     info = check(project)
     plan = info['plan']
     data = State(project).load()
-    passed = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and j['status'] == 'done' and j['verdict'] == 'pass']
+    passed = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and j['status'] == 'done'
+              and j['verdict'] == 'pass' and _covers(j, plan)]
     if passed:
         return {'satisfied': True, 'reason': f"HIL passed for {info['build_id']} ({passed[-1]['job_id']}).", 'plan': plan,
                 'build': info['build_id']}
     if not plan['hil_required']:
         return {'satisfied': True, 'reason': f"HIL not required ({plan['tier']}).", 'plan': plan, 'build': info['build_id']}
-    jobs = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and set(plan['scenarios']) <= set(j['plan']['scenarios'])]
+    jobs = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and _covers(j, plan)]
     done = [j for j in jobs if j['status'] == 'done']
-    if any(j['verdict'] == 'pass' for j in done):
-        return {'satisfied': True, 'reason': f"HIL passed for {info['build_id']}.", 'plan': plan, 'build': info['build_id']}
     if done:
         worst = [f"{f['rule']} {f['title']}" for f in done[-1]['findings'] if f['severity'] == 'blocker']
         return {'satisfied': False, 'plan': plan, 'build': info['build_id'],
@@ -294,6 +298,14 @@ def gate(project: Project) -> dict:
     if pending:
         return {'satisfied': False, 'plan': plan, 'build': info['build_id'], 'pending': pending[-1]['job_id'],
                 'reason': f"HIL job {pending[-1]['job_id']} is still running for this build. Run `hil wait`."}
+    narrower = [j for j in data['jobs'].values() if j['build'] == info['build_id'] and j['status'] == 'done'
+                and j['verdict'] == 'pass']
+    if narrower:
+        missing = sorted(set(plan['scenarios']) - set(narrower[-1]['plan']['scenarios']))
+        return {'satisfied': False, 'plan': plan, 'build': info['build_id'],
+                'reason': f"HIL passed for {info['build_id']} ({narrower[-1]['job_id']}) on fewer scenarios than the plan "
+                          f"now needs ({plan['tier']}: {len(plan['scenarios'])} scenarios; not run: {', '.join(missing)}). "
+                          'Run `hil run`.'}
     return {'satisfied': False, 'plan': plan, 'build': info['build_id'],
             'reason': f"This change needs HIL ({plan['tier']}: {len(plan['scenarios'])} scenarios x {plan['repetitions']}) "
                       f"and there is no result for build {info['build_id']}. Run `hil run`."}

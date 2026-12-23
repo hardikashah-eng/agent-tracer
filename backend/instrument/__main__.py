@@ -2,7 +2,7 @@
 
     export AGENT_TRACER_INGEST_TOKEN=...            # same token as the server
     python -m backend.instrument my_agent.py --its-own-flags
-    python -m backend.instrument -m my_package.agent
+    python -m backend.instrument -m my_package.agent --its-own-flags
 
 Events go to the running agent-tracer server (AGENT_TRACER_URL, default http://127.0.0.1:8000)
 through the token-protected external API, as one session per run.
@@ -32,14 +32,38 @@ def build_parser():
     parser = argparse.ArgumentParser(prog='python -m backend.instrument', description=__doc__.splitlines()[0])
     parser.add_argument('--url', default=os.environ.get('AGENT_TRACER_URL', 'http://127.0.0.1:8000'))
     parser.add_argument('--capture-content', action='store_true', help='also record prompts and completions')
-    parser.add_argument('-m', dest='module', help='run a module instead of a script')
+    # Like `python -m`: everything after the module name belongs to the module, flags included.
+    parser.add_argument('-m', dest='module', nargs=argparse.REMAINDER,
+                        help='run a module instead of a script; the rest of the command line is its arguments')
     parser.add_argument('target', nargs='?', help='script to run')
     parser.add_argument('args', nargs=argparse.REMAINDER, help='arguments passed to the script')
     return parser
 
 
+def _split_attached_module(argv):
+    """Spell an attached ``-mNAME`` (which ``python -mNAME`` accepts) as ``-m NAME``.
+
+    Only runner options can precede it; the first other word is the script path, after which
+    every word is the script's own.
+    """
+    argv = list(argv)
+    i = 0
+    while i < len(argv):
+        word = argv[i]
+        if word == '--' or not word.startswith('-'):
+            break
+        if word.startswith('-m') and len(word) > 2:
+            return [*argv[:i], '-m', word[2:], *argv[i + 1:]]
+        i += 2 if len(word) > 2 and '--url'.startswith(word) else 1  # --url (or a prefix) takes a value
+    return argv
+
+
 def main(argv=None, *, client_factory=None, run_path=runpy.run_path, run_module=runpy.run_module):
-    args = build_parser().parse_args(argv)
+    args = build_parser().parse_args(_split_attached_module(sys.argv[1:] if argv is None else argv))
+    if args.module is not None:
+        if not args.module or args.target:
+            raise SystemExit('give a script path or -m module')
+        args.module, args.args = args.module[0], args.module[1:]
     if bool(args.module) == bool(args.target):
         raise SystemExit('give a script path or -m module')
     token = os.environ.get('AGENT_TRACER_INGEST_TOKEN')

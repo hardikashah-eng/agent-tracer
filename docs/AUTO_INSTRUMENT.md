@@ -4,7 +4,7 @@
 export AGENT_TRACER_INGEST_TOKEN='a-long-random-local-token'
 uvicorn backend.main:app --port 8000          # or: agent-tracer serve
 python -m backend.instrument my_agent.py --its-own-args
-python -m backend.instrument -m my_package.agent
+python -m backend.instrument -m my_package.agent --its-own-args
 ```
 
 The runner patches the installed SDK classes (`openai` chat completions and responses,

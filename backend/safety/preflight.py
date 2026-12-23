@@ -8,7 +8,7 @@ approved requirement allocated to that component.
 from __future__ import annotations
 
 from .manifest import classify_path, is_blocking, max_asil
-from .requirements import Baseline
+from .baseline import Baseline
 
 
 def preflight(path: str, requirement_ids: list[str] | None, manifest: dict, baseline: Baseline | None = None) -> dict:

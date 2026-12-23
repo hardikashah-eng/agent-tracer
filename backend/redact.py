@@ -129,7 +129,7 @@ def redact_value(value, mode='secrets', _depth=0):
             out[key], n = redact_value(item, mode, _depth + 1)
             count += n
         return out, count
-    if isinstance(value, list):
+    if isinstance(value, (list, tuple)):  # a tuple is stored as a JSON array, so it is redacted like one
         out, count = [], 0
         for item in value:
             item, n = redact_value(item, mode, _depth + 1)

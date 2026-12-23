@@ -101,6 +101,37 @@ def _usage(attrs):
     return usage
 
 
+def _timeline_order(ordered):
+    """Sort (ts, phase, kind, name, payload) records in place into the order the steps happened.
+
+    Timestamps decide first. At one timestamp, spans that ran for a while finish first (children before
+    parents), then spans start (parents before children), then spans that took no time or never finished
+    close (children before parents). Without this a tool would start before the model call that asked for
+    it finished, and a child before its parent. Records still tied keep the batch's order.
+    """
+    parent = {payload['call_id']: payload['parent_call_id'] for _, phase, _, _, payload in ordered if phase == 'start'}
+
+    def ancestors(cid):
+        cid = parent.get(cid)
+        while cid in parent:
+            yield cid
+            cid = parent[cid]
+
+    depth = {cid: sum(1 for _ in ancestors(cid)) for cid in parent}
+    # A span that ends when one of its descendants starts closes after it, like a span that took no time.
+    open_at = {(ancestor, ts) for ts, phase, _, _, payload in ordered if phase == 'start'
+               for ancestor in ancestors(payload['call_id'])}
+
+    def key(item):
+        ts, phase, _, _, payload = item
+        cid = payload['call_id']
+        if phase == 'start':
+            return ts, 1, depth[cid]
+        return ts, 0 if phase == 'end' and (cid, ts) not in open_at else 2, -depth[cid]
+
+    ordered.sort(key=key)
+
+
 def _classify(attrs):
     """Return (convention, agent-tracer kind or None, label) for a span."""
     if op := _text(attrs, 'gen_ai.operation.name'):
@@ -167,14 +198,14 @@ def parse_otlp(document):
                 payload['span_kind'] = label
             status = span.get('status')
             error = isinstance(status, dict) and status.get('code') in (2, 'STATUS_CODE_ERROR')
-            ordered.append((start, 0, f'{kind}.before', name, payload))
+            ordered.append((start, 'start', f'{kind}.before', name, payload))
             suffix = 'incomplete' if end is None else 'error' if error else 'after'
             end_payload = dict(payload)
             if kind == 'llm' and (usage := _usage(attrs)):
                 end_payload['usage'] = usage
-            ordered.append((end or start, 1, f'{kind}.{suffix}', name, end_payload))
+            ordered.append((end or start, 'end' if end and end > start else 'instant', f'{kind}.{suffix}', name, end_payload))
         if ordered:
-            ordered.sort(key=lambda item: item[:2])
+            _timeline_order(ordered)
             events = [dict(seq=i, ts=ts / 1e9, kind=kind, name=name, call_id=payload['call_id'],
                            parent_call_id=payload['parent_call_id'], payload=payload)
                       for i, (ts, _, kind, name, payload) in enumerate(ordered, 1)]

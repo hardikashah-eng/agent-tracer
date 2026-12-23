@@ -1,0 +1,83 @@
+{
+  "_fixture": "SYNTHETIC test fixture hand-written for agent-tracer; no real user data",
+  "authType": "oauth-personal",
+  "history": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "text": "Rename the config loader"
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "thought": true,
+          "text": "private thought text"
+        },
+        {
+          "text": "Searching first."
+        },
+        {
+          "functionCall": {
+            "id": "fc1",
+            "name": "search_file_content",
+            "args": {
+              "pattern": "load_config"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "fc1",
+            "name": "search_file_content",
+            "response": {
+              "output": "config.py:3: def load_config"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "functionCall": {
+            "name": "read_file",
+            "args": {
+              "absolute_path": "/work/nope.py"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "error": "File not found"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "role": "model",
+      "parts": [
+        {
+          "text": "Done."
+        }
+      ]
+    }
+  ]
+}

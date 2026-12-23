@@ -1,0 +1,13 @@
+{"type": "system", "subtype": "init", "apiKeySource": "login", "cwd": "/work/web", "session_id": "cursor-sess-1", "model": "gpt-5", "permissionMode": "default", "_fixture": "SYNTHETIC test fixture hand-written for agent-tracer; no real user data"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "Fix the broken navbar test"}]}, "session_id": "cursor-sess-1"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Reading the test."}]}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "started", "call_id": "c1", "tool_call": {"readToolCall": {"args": {"path": "navbar.test.tsx"}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "completed", "call_id": "c1", "tool_call": {"readToolCall": {"args": {"path": "navbar.test.tsx"}, "result": {"success": {"content": "it(\"renders\")", "isEmpty": false, "totalLines": 1}}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "started", "call_id": "c2", "tool_call": {"shellToolCall": {"args": {"command": "npm test"}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "completed", "call_id": "c2", "tool_call": {"shellToolCall": {"args": {"command": "npm test"}, "result": {"success": {"exitCode": 1, "stdout": "1 failing", "stderr": ""}}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "started", "call_id": "c3", "tool_call": {"editToolCall": {"args": {"path": "navbar.tsx", "streamContent": "x"}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "completed", "call_id": "c3", "tool_call": {"editToolCall": {"args": {"path": "navbar.tsx"}, "result": {"success": {"path": "navbar.tsx", "linesAdded": 2, "linesRemoved": 1}}}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "started", "call_id": "c4", "tool_call": {"function": {"name": "mcp_lint", "arguments": "{\"fix\": true}"}}, "session_id": "cursor-sess-1"}
+{"type": "tool_call", "subtype": "completed", "call_id": "c4", "tool_call": {"function": {"name": "mcp_lint", "arguments": "{\"fix\": true}", "result": {"error": {"message": "lint server unavailable"}}}}, "session_id": "cursor-sess-1"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Fixed the selector."}]}, "session_id": "cursor-sess-1"}
+{"type": "result", "subtype": "success", "duration_ms": 12000, "duration_api_ms": 9000, "is_error": false, "result": "Fixed the selector.", "session_id": "cursor-sess-1", "request_id": "req-1"}

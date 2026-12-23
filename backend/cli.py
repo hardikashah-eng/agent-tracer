@@ -57,6 +57,10 @@ def port_free(host, port):
 def choose_port(host, requested, free=port_free):
     """Use the requested port; with the default, step to the next free one."""
     if requested is not None:
+        # bind() rejects ports outside 0-65535 with OverflowError (a traceback, not an answer), and port 0
+        # lets the OS pick a random port, so the printed and opened URL would say :0 and lead nowhere.
+        if not 1 <= requested <= 65535:
+            raise SystemExit(f'agent-tracer: --port must be between 1 and 65535 (got {requested})')
         if not free(host, requested):
             raise SystemExit(f'agent-tracer: port {requested} on {host} is in use; pick another with --port')
         return requested

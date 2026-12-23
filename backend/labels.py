@@ -26,7 +26,9 @@ from collections import defaultdict
 from pathlib import Path
 from threading import RLock
 
-NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$')
+# fullmatch, not match: with ``$`` a trailing newline still matches, so ``'correct\n'`` slipped through
+# and was stored as a separate label name from ``correct``.
+NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}')
 MAX_COMMENT = 2000
 MAX_CATEGORY = 200
 MAX_AUTHOR = 100
@@ -34,7 +36,7 @@ MAX_AUTHOR = 100
 
 def validate(name, value, comment=None, author=None) -> dict:
     """Return the cleaned fields or raise ValueError with a reason a person can act on."""
-    if not isinstance(name, str) or not NAME.match(name):
+    if not isinstance(name, str) or not NAME.fullmatch(name):
         raise ValueError('Label name must be 1-64 letters, digits, _ . : or -, starting with a letter or digit')
     if isinstance(value, bool):
         kind = 'boolean'

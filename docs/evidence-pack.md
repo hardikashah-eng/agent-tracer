@@ -92,6 +92,11 @@ and fill sections in as it learns more.
 | `limitations[]` | Plain sentences on what the pack does not show. |
 | `integrity` | `canonicalization`, `content_sha256`, optional `previous_pack_sha256` (null for the first pack in a chain) and `signatures[]` (`key_id`, `algorithm`, `value`, `signed_at`). |
 
+**Requirement links.** `agent-tracer evidence link` fills `change.commits[].requirement_ids`,
+`change.pull_request.requirement_ids`, `requirements[]`, `trace_links[]` and a `REQUIREMENT-IDS`
+check from commit messages and PR text, and flags commits that cite no ID; see
+[REQUIREMENT_LINKS.md](REQUIREMENT_LINKS.md).
+
 **Ordering.** Every trajectory entry carries a `seq` from one shared sequence, so "which edit was
 last" and "did the tests run after it" are plain comparisons: the last edit is the highest
 `trajectory.edits[].seq`; a run verifies it when its `seq` is higher, or when its `commit` equals

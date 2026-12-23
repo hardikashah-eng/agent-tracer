@@ -25,6 +25,7 @@ tokens and reported `cost_usd`, and a one-line `headline` such as:
 > Failed after 1m 15s: 1 model and 3 tool calls; 2 errors, first in search: upstream timeout; 1 call never finished.
 
 `q` matches the session ID, goal, metadata, model and tool names and the first
-error message, case-insensitively. Analysis sessions (paired trials,
+error message, case-insensitively. Metadata keys and values match as written, so
+non-ASCII text, quotes and Windows paths such as `C:\work` are found as typed. Analysis sessions (paired trials,
 interventions) are hidden. Tokens and cost are blank, not zero, when no event
 reported them.

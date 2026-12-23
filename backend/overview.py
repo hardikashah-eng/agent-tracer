@@ -133,8 +133,28 @@ def headline(row: dict) -> str:
     return text + '.'
 
 
+def metadata_text(metadata) -> str:
+    """Searchable text for session metadata: its JSON without ``\\uXXXX`` escapes, then every key and
+    value as written, so non-ASCII text, quotes and backslashes (Windows paths) match as typed."""
+    parts = [json.dumps(metadata, ensure_ascii=False, default=str)]
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                parts.append(str(key))
+                walk(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(item)
+        elif value is not None:
+            parts.append(str(value))
+
+    walk(metadata)
+    return '\n'.join(parts)
+
+
 def _matches(row, needle):
-    hay = ' '.join(str(x) for x in (row['id'], row['goal'], json.dumps(row['metadata'], default=str),
+    hay = ' '.join(str(x) for x in (row['id'], row['goal'], metadata_text(row['metadata']),
                                      ' '.join(row['models']), ' '.join(map(str, row['top_tools'])),
                                      (row['first_error'] or {}).get('message'))).lower()
     return needle.lower() in hay

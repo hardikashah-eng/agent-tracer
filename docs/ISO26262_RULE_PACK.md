@@ -118,6 +118,13 @@ also keeps the TD1 argument from being marked as supported.
 Requirement IDs are also picked up from the goal text and goal ID using
 `requirement_pattern`.
 
+**Absolute paths.** Manifest patterns are relative to the project directory.
+An absolute edit path (Claude Code's `Edit` and `Write` tools always send one)
+is made relative to `agent.start` payload `project_root` or `cwd`, else the
+session metadata `project_root` or `cwd` (imported Claude Code and Codex logs
+record `cwd`). A path outside that directory keeps its absolute form and falls
+back to `default_asil`.
+
 **Inference fallback:** successful calls to edit-like tools (`edit_file`,
 `str_replace`, `apply_patch`, `write_file`, …) become edits, using `diff`,
 `old_string`/`new_string`, `edits[]` or `content` (a full overwrite, where

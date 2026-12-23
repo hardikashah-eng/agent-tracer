@@ -207,9 +207,13 @@ def extract(events: list, manifest: dict, metadata: dict | None = None) -> Facts
     edits: list[Edit] = []
     verifications: list[Verification] = []
     reviews: list[Review] = []
+    # Edit tools often take absolute paths; manifest patterns are relative to the project directory.
+    start = next((e.get('payload') or {} for e in events if e.get('kind') == 'agent.start'), {})
+    root = next((v for v in (start.get('project_root'), start.get('cwd'), metadata.get('project_root'),
+                             metadata.get('cwd')) if isinstance(v, str) and v), None)
 
     def add_edit(seq, path, added, removed, req_ids, tool, source):
-        info = classify_path(path, manifest)
+        info = classify_path(path, manifest, root)
         edits.append(Edit(seq=seq, path=info['path'], component=info['component'], asil=info['asil'],
                           is_test=info['is_test'], added=added, removed=removed,
                           requirement_ids=req_ids or context.requirement_ids, tool=tool, source=source,

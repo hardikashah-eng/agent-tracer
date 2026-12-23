@@ -7,8 +7,9 @@ Two judgements:
   and which fields were unused?
 
 The judge is OFF unless configured. It sends trace excerpts to the configured endpoint, so
-prefer an on-prem OpenAI-compatible server (e.g. vLLM) when traces are sensitive. Excerpts are
-truncated and passed through a basic secret redactor first. Results are cached by content hash.
+prefer an on-prem OpenAI-compatible server (e.g. vLLM) when traces are sensitive. Excerpts pass
+through the trace store's secret redactor (always in `secrets` mode) and are then truncated.
+Results are cached by content hash.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
+from ..redact import redact_text, redact_value
 from .model import SessionTrace, content_hash
 
 SYSTEM_PROMPT = ('You are an evaluation judge for AI agent traces. Answer ONLY with one JSON object that '
@@ -30,19 +32,31 @@ RESULT_USAGE_SCHEMA = ('{"used_ratio": number 0..1, "used_fields": [string], "un
 
 _SECRET_PATTERNS = [
     (re.compile(r'(?i)(bearer\s+)[A-Za-z0-9._\-]{12,}'), r'\1[REDACTED]'),
-    (re.compile(r'(?i)("?(?:api[_-]?key|token|secret|password|authorization)"?\s*[:=]\s*"?)[^"\s,}]{6,}'), r'\1[REDACTED]'),
+    # A value after a secret-named key, including prefixed names such as AWS_SECRET_ACCESS_KEY= or DB_PASSWORD=.
+    # The lookbehind makes the prefix start at a name boundary, so long base64 runs stay linear.
+    (re.compile(r'(?i)("?(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]{0,64}?'
+                r'(?:api[_-]?key|access[_-]?key|private[_-]?key|token|secret|password|passwd|authorization)'
+                r'"?\s*[:=]\s*"?)(?!\[REDACTED)[^"\s,}]{6,}'), r'\1[REDACTED]'),
     (re.compile(r'\b(?:sk|pk|ghp|gho|xox[abp])[-_][A-Za-z0-9_\-]{12,}\b'), '[REDACTED]'),
     (re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b'), '[EMAIL]'),
 ]
 
 
 def redact(text: str) -> str:
+    """Mask secrets before text leaves for the judge endpoint.
+
+    Applies the trace store's secret patterns (private keys, cloud and GitHub tokens, JWTs, Basic auth,
+    URL passwords) in `secrets` mode whatever AGENT_TRACER_REDACT says, then the judge's own patterns.
+    """
+    text, _ = redact_text(text, 'secrets')
     for pattern, repl in _SECRET_PATTERNS:
         text = pattern.sub(repl, text)
     return text
 
 
 def excerpt(value: Any, limit: int) -> str:
+    if not isinstance(value, str):
+        value, _ = redact_value(value, 'secrets')  # masks secret-named fields such as cookie or aws_secret_access_key
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
     text = redact(text)
     return text if len(text) <= limit else text[:limit] + f' …[truncated {len(text) - limit} chars]'

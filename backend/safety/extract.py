@@ -21,6 +21,9 @@ SHELL_TOOL = re.compile(r'(bash|shell|terminal|exec|run_command|run_tests|^run$|
 PATH_KEYS = ('path', 'file_path', 'file', 'filename', 'target_file')
 CONTENT_KEYS = ('content', 'file_text', 'text', 'contents')
 DIFF_KEYS = ('diff', 'patch', 'input', 'unified_diff')
+# Text-editor tools (Anthropic's str_replace_based_edit_tool / str_replace_editor, OpenHands) share one
+# tool name for reading and writing; these sub-commands only read the file and are not edits.
+READ_ONLY_EDITOR_COMMANDS = frozenset({'view', 'read', 'show', 'cat', 'list', 'ls', 'search', 'find'})
 
 VERIFY_PATTERNS = (
     ('static_analysis', re.compile(r'\b(polyspace|axivion|cppcheck|clang-tidy|coverity|cov-analyze|misra|pc-?lint|'
@@ -166,6 +169,12 @@ def _edits_from_arguments(args: dict) -> list[tuple[str, list[str], list[str] | 
     return [(path, (content or '').splitlines(), None)]
 
 
+def _is_read_only_editor_call(args: dict) -> bool:
+    """True when an edit-named tool was called with a read-only sub-command such as ``view``."""
+    command = args.get('command')
+    return isinstance(command, str) and command.strip().lower() in READ_ONLY_EDITOR_COMMANDS
+
+
 def _command(args: Any) -> str | None:
     if not isinstance(args, dict):
         return None
@@ -250,7 +259,7 @@ def extract(events: list, manifest: dict, metadata: dict | None = None) -> Facts
         args = call.arguments if isinstance(call.arguments, dict) else {}
         after = (by_seq.get(call.end_seq) or {}).get('payload') or {}
         if EDIT_TOOL.search(call.name) and not READ_TOOL.match(call.name):
-            if has_explicit_edits:
+            if has_explicit_edits or _is_read_only_editor_call(args):
                 continue
             for path, added, removed in _edits_from_arguments(args):
                 add_edit(call.end_seq, path, added, removed, _as_list(args.get('requirement_ids')), call.name, 'inferred')

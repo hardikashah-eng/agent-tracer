@@ -1,5 +1,6 @@
 """SQLite session snapshots; one server worker, durable commits before publication."""
 import json
+import math
 import sqlite3
 from pathlib import Path
 from threading import RLock
@@ -19,9 +20,45 @@ class SQLiteStore:
     def save(self, session):
         self.save_many([session])
 
+    @staticmethod
+    def _finite(value, seen=None):
+        """Replace non-finite floats with None, editing dicts and lists in place (tuples become lists).
+        A non-finite float dict key becomes the text JSON would have used ('NaN', 'Infinity')."""
+        if isinstance(value, float):
+            return value if math.isfinite(value) else None
+        if not isinstance(value, (dict, list, tuple)):
+            return value
+        seen = set() if seen is None else seen
+        if id(value) in seen:  # a cycle: leave it, json.dumps reports it as before
+            return value
+        seen.add(id(value))
+        if isinstance(value, tuple):
+            return [SQLiteStore._finite(item, seen) for item in value]
+        if isinstance(value, list):
+            value[:] = [SQLiteStore._finite(item, seen) for item in value]
+            return value
+        items = [(json.dumps(key) if isinstance(key, float) and not math.isfinite(key) else key,
+                  SQLiteStore._finite(item, seen)) for key, item in value.items()]
+        value.clear()
+        value.update(items)
+        return value
+
+    @staticmethod
+    def _body(session, fields):
+        """JSON for one session. NaN and +/-Infinity are not JSON (strict parsers, the browser and
+        the API's own responses reject them), so a payload holding one is stored with null in its
+        place, as JSON.stringify does, rather than refusing the event, the session or the batch.
+        The session is changed in place too, so what the UI shows now matches what loads later."""
+        try:
+            return json.dumps({k: getattr(session, k) for k in fields}, allow_nan=False)
+        except ValueError:
+            for k in fields:
+                setattr(session, k, SQLiteStore._finite(getattr(session, k)))
+            return json.dumps({k: getattr(session, k) for k in fields}, allow_nan=False)
+
     def save_many(self, sessions):
         fields = ('id', 'status', 'events', 'breakpoints', 'seq', 'state', 'metadata', 'recorded_at')
-        rows = [(session.id, json.dumps({k: getattr(session, k) for k in fields}, allow_nan=False))
+        rows = [(session.id, self._body(session, fields))
                 for session in sessions]
         with self.lock, self.db:
             self.db.executemany('INSERT OR REPLACE INTO sessions VALUES (?, ?)', rows)

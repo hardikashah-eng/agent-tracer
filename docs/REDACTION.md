@@ -13,6 +13,8 @@ ingest API and OTLP imports. The original value is never kept.
 A masked value reads `[REDACTED:<kind>]`, for example `[REDACTED:openai_key]`, and the event gets
 `"redacted": <count>` so you can see that something was removed. Redaction runs again safely on
 already-redacted text.
+A secret-named field that holds a list or an object (a `set-cookie` header array, `{"password":
+{"current": ...}}`) has every string inside it masked, however deeply nested.
 
 Limits: this is pattern matching, not a guarantee. Secrets in unusual formats, short
 passwords in free text, or personal data in `secrets` mode are not caught. Keep the server on

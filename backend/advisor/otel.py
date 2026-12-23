@@ -39,6 +39,11 @@ def _first(attrs: dict, *keys):
     return next((attrs[k] for k in keys if attrs.get(k) is not None), None)
 
 
+# Agent spans (GenAI agent semconv) may carry gen_ai.usage.* as the total of the model calls under them.
+# They are not model turns themselves; counting them would double the session's tokens and add a turn.
+AGENT_OPERATIONS = ('invoke_agent', 'create_agent')
+
+
 def iter_spans(export: dict):
     for rs in export.get('resourceSpans', []):
         for ss in rs.get('scopeSpans', rs.get('instrumentationLibrarySpans', [])):
@@ -50,6 +55,8 @@ def spans_to_sessions(export: dict) -> list[dict]:
     sessions: dict[str, list] = {}
     for span in iter_spans(export):
         a = _attrs(span)
+        if a.get('gen_ai.operation.name') in AGENT_OPERATIONS:
+            continue
         sid = str(a.get('gen_ai.conversation.id') or a.get('session.id') or span.get('traceId', 'trace'))
         start = int(span.get('startTimeUnixNano', 0)) / 1e9
         end = int(span.get('endTimeUnixNano', 0)) / 1e9 or start

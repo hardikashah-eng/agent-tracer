@@ -138,6 +138,15 @@ def _pair(events):
     return calls
 
 
+def _parent_span(calls, calls_of_id, parent_call, i, root_id) -> str:
+    """Span ID of the call a parent_call_id names: the latest earlier call with that ID, never the call itself."""
+    candidates = [j for j in calls_of_id.get(parent_call, ()) if j != i]
+    if not candidates:
+        return root_id
+    earlier = [j for j in candidates if j < i]
+    return calls[earlier[-1] if earlier else candidates[0]]['span_id']
+
+
 def session_to_otlp(session: dict, *, include_content=False, max_content_chars=4000) -> dict:
     """One session body ({id, status, events, metadata}) as an OTLP/JSON ExportTraceServiceRequest."""
     events = [e for e in session.get('events') or [] if isinstance(e, dict)]
@@ -162,14 +171,21 @@ def session_to_otlp(session: dict, *, include_content=False, max_content_chars=4
             'attributes': _attrs(root_attrs), 'events': [],
             'status': {'code': STATUS_ERROR, 'message': 'agent run failed'} if failed
             else {'code': STATUS_OK} if status == 'completed' else {'code': STATUS_UNSET}}
-    spans, span_of_call = [], {}
+    spans, used, calls_of_id = [], {root_id}, {}
     calls = _pair(events)[:MAX_SPANS - 1]
     for i, call in enumerate(calls):
         anchor = call['start'] or call['end']
         cid = anchor.get('call_id') or f"{call['family']}-{anchor.get('seq', i)}"
-        span_of_call[cid] = _hex(f'span:{sid}:{call["family"]}:{cid}:{i}', 16)
-        call['cid'] = cid
-    for call in calls:
+        # One span ID per call, not per call ID: a call ID may be reused once its call has ended, and an
+        # llm and a tool call may share one. The OTLP data model needs span IDs unique within a trace.
+        span_id, salt = _hex(f'span:{sid}:{call["family"]}:{cid}:{i}', 16), 0
+        while span_id in used:
+            salt += 1
+            span_id = _hex(f'span:{sid}:{call["family"]}:{cid}:{i}:{salt}', 16)
+        used.add(span_id)
+        call['cid'], call['span_id'] = cid, span_id
+        calls_of_id.setdefault(cid, []).append(i)
+    for i, call in enumerate(calls):
         start, end = call['start'], call['end']
         anchor = start or end
         sp, ep = (start or {}).get('payload') or {}, (end or {}).get('payload') or {}
@@ -202,8 +218,8 @@ def session_to_otlp(session: dict, *, include_content=False, max_content_chars=4
         if incomplete:
             attrs['agent_tracer.incomplete'] = True
         t0 = _ns((start or end).get('ts')) or _ns(first)
-        span = {'traceId': trace_id, 'spanId': span_of_call[call['cid']],
-                'parentSpanId': span_of_call.get(parent_call, root_id), 'name': span_name, 'kind': kind,
+        span = {'traceId': trace_id, 'spanId': call['span_id'],
+                'parentSpanId': _parent_span(calls, calls_of_id, parent_call, i, root_id), 'name': span_name, 'kind': kind,
                 'startTimeUnixNano': t0, 'attributes': _attrs(attrs), 'events': [], 'status': span_status}
         if not incomplete:
             span['endTimeUnixNano'] = _ns(end.get('ts')) or t0

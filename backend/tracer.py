@@ -111,7 +111,7 @@ class Tracer:
             if kind in ('tool.before', 'llm.before'):
                 call_id = call_id or uuid.uuid4().hex
                 s.pending_calls.setdefault((kind.split('.')[0], name), []).append(call_id)
-            elif kind in ('tool.after', 'tool.error', 'llm.after', 'llm.error'):
+            elif kind in ('tool.after', 'tool.error', 'tool.failed', 'llm.after', 'llm.error', 'llm.failed'):
                 pending = s.pending_calls.get((kind.split('.')[0], name), [])
                 if call_id and call_id in pending:
                     pending.remove(call_id)

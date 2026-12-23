@@ -142,7 +142,14 @@ def _model_of(start, end):
 
 
 def _pair_calls(events, family):
-    """Match <family>.before with its completion by call_id, else by name in order."""
+    """Match <family>.before with its completion by call_id, else by name in order.
+
+    An end with a call_id that matches no open call is an orphan: it never takes an open call that
+    carries another id. An end without a call_id finishes the oldest open call of its name, preferring
+    one whose start had no id either. The tracer stamps an id on every start but leaves an end
+    unstamped when it cannot tell which same-name call it finishes, and the advisor's build_trace
+    pairs such ends in the same order.
+    """
     calls, open_by_id, open_by_name = [], {}, defaultdict(list)
     for e in events:
         kind = e.get('kind', '')
@@ -160,6 +167,10 @@ def _pair_calls(events, family):
             queue = open_by_name[e.get('name')]
             if call is None:
                 call = next((c for c in queue if c['end'] is None and not c['start'].get('call_id')), None)
+            if call is None and not e.get('call_id'):
+                call = next((c for c in queue if c['end'] is None), None)
+                if call is not None:  # its own id-carrying end, if one comes later, is then an orphan
+                    open_by_id.pop(call['start'].get('call_id'), None)
             if call is None:  # completion without a captured start
                 call = {'start': None, 'end': e}
                 calls.append(call)

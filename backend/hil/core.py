@@ -173,10 +173,21 @@ def wait(project: Project, job_id: str | None = None, *, timeout_minutes: float 
             _finish(project, state, data, job, st['result'], rec)
             return _outcome_for_job(job, rec, notes=notes)
         if status == 'failed' and st.get('infra_error') and job['attempts'] <= retries:
-            notes.append(f"Rig failure ({st.get('error')}); retrying on another rig (attempt {job['attempts'] + 1}).")
-            job['current'] = runner.submit(job['request'])
-            job['attempts'] += 1
-            job.setdefault('history', []).append(st.get('error'))
+            try:
+                resubmitted = runner.submit(job['request'])
+            except HilError as exc:
+                # Same rule as the status call above: an unreachable farm is transient until the timeout.
+                # No job was placed, so attempts stay put and the next poll tries the re-submit again.
+                if exc.code != 5:
+                    raise
+                msg = f"Rig failure ({st.get('error')}); re-submit failed, will try again: {exc}"
+                if msg not in notes:
+                    notes.append(msg)
+            else:
+                notes.append(f"Rig failure ({st.get('error')}); retrying on another rig (attempt {job['attempts'] + 1}).")
+                job['current'] = resubmitted
+                job['attempts'] += 1
+                job.setdefault('history', []).append(st.get('error'))
         elif status == 'failed':
             job['status'] = 'infra_failed' if st.get('infra_error') else 'failed'
             job['error'] = st.get('error')

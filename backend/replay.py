@@ -31,6 +31,23 @@ def records(events):
     return output
 
 
+def json_equal(a, b):
+    """Equality with JSON types: true/false never equal 1/0 (Python's bool is an int).
+
+    Numbers still compare by value (1 == 1.0), since JSON has a single number type.
+    Objects and arrays compare element by element with the same rule.
+    """
+    if isinstance(a, bool) or isinstance(b, bool):
+        return type(a) is bool and type(b) is bool and a == b
+    if isinstance(a, dict) or isinstance(b, dict):
+        return (isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys()
+                and all(json_equal(a[k], b[k]) for k in a))
+    if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
+        return (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b)
+                and all(json_equal(x, y) for x, y in zip(a, b)))
+    return a == b
+
+
 class RecordedTools:
     def __init__(self, calls, replacements=None):
         self.calls = copy.deepcopy(calls)
@@ -44,7 +61,7 @@ class RecordedTools:
         if self.position >= len(self.calls):
             raise ValueError('Unrecorded tool request blocked')
         c = self.calls[self.position]
-        if name != c['name'] or arguments != c['arguments']:
+        if name != c['name'] or not json_equal(arguments, c['arguments']):
             raise ValueError('Tool name/arguments differ from recording; live fallback prohibited')
         self.position += 1
         return copy.deepcopy(self.replacements.get(c['call_id'], c['response']))
@@ -70,7 +87,7 @@ def evaluate(fixture, replacements=None):
             if not isinstance(actual, dict) or key not in actual:
                 actual = {'missing_path': a['path']}; break
             actual = actual[key]
-        results.append(dict(assertion=a, actual=actual, passed=actual == a['equals']))
+        results.append(dict(assertion=a, actual=actual, passed=json_equal(actual, a['equals'])))
     return dict(mode='recorded-contract-replay', passed=all(r['passed'] for r in results),
                 assertions=results, calls_replayed=tools.position, external_calls=0,
                 warning='Checks recorded response contracts only; does not rerun agent decisions or prove causality.')

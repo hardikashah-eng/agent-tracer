@@ -44,6 +44,17 @@ def text_length(value):
     return len(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str))
 
 
+def _reject_constant(name):
+    raise ValueError(f'{name} is not valid JSON')
+
+
+def _finite_float(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError(f'{text} is out of range')
+    return value
+
+
 def read_jsonl(path):
     """Yield (line_number, object) for each JSON object line; count what was skipped."""
     skipped = 0
@@ -56,8 +67,10 @@ def read_jsonl(path):
                 skipped += bool(raw.strip())
                 continue
             try:
-                obj = json.loads(raw)
-            except ValueError:
+                # NaN, Infinity and overflowing numbers are not JSON and cannot be stored, and a
+                # line nested too deep for the decoder raises RecursionError: skip either line.
+                obj = json.loads(raw, parse_constant=_reject_constant, parse_float=_finite_float)
+            except (ValueError, RecursionError):
                 skipped += 1
                 continue
             if isinstance(obj, dict):

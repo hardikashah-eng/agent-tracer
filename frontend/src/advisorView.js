@@ -22,16 +22,22 @@ export const STATUS = {
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 
+// Unit choice is made on the rounded value, so a number just under a boundary
+// rolls over to the next unit ("1.0M", "1.0 s", "10 s") instead of "1000k", "1000 ms" or "10.0 s".
 export function fmt(n, digits = 0) {
   if (!finite(n)) return '–';
-  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (Math.abs(n) >= 1e4) return Math.round(n / 1e3) + 'k';
+  const k = Math.round(n / 1e3);
+  if (Math.abs(n) >= 1e6 || Math.abs(k) >= 1e3) return (n / 1e6).toFixed(1) + 'M';
+  if (Math.abs(n) >= 1e4) return k + 'k';
   return n.toLocaleString(undefined, {maximumFractionDigits: digits});
 }
 
 export function fmtMs(ms) {
   if (!finite(ms)) return '–';
-  return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 1) + ' s' : Math.round(ms) + ' ms';
+  const whole = Math.round(ms);
+  if (Math.abs(whole) < 1000) return whole + ' ms';
+  const tenths = (ms / 1000).toFixed(1);
+  return (Math.abs(Number(tenths)) >= 10 ? Math.round(ms / 1000) : tenths) + ' s';
 }
 
 // Stacked-bar segments with percentages; zero/invalid values are dropped.

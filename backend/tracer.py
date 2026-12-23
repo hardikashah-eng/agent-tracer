@@ -103,6 +103,33 @@ class Tracer:
             self.sessions.update((s.id, s) for s in sessions)
         return sessions
 
+    def import_traces(self, traces, source='otlp-http'):
+        """Store OTLP traces one session per trace ID, merging a trace's later batches into its session."""
+        from .otlp_receiver import merge_events
+        changed = {}
+        with self.lock:
+            by_trace = {s.metadata.get('trace_id'): s for s in self.sessions.values()
+                        if s.metadata.get('source') == source and s.metadata.get('trace_id')}
+            for trace in traces:
+                events = redact_events(copy.deepcopy(trace['events']), self.redaction)[0]
+                s = by_trace.get(trace['trace_id'])
+                if s is None:
+                    # The trace ID is hex and must stay unredacted to match later batches on.
+                    metadata = {'source': source, 'trace_id': trace['trace_id']}
+                    if trace.get('service'):
+                        metadata['service_name'] = redact_value(trace['service'], self.redaction)[0]
+                    s = Session(id=uuid.uuid4().hex, metadata=metadata, restored=True)
+                    by_trace[trace['trace_id']] = s
+                s.events = merge_events(s.events, events)
+                s.seq = len(s.events)
+                s.status = 'interrupted' if any(e['kind'].endswith('.incomplete') for e in s.events) else 'completed'
+                s.recorded_at = time.time()
+                changed[s.id] = s
+            if self.store and changed:
+                self.store.save_many(list(changed.values()))
+            self.sessions.update(changed)
+        return list(changed.values())
+
     def emit(self, s: Session, kind: str, name: str, payload: dict | None = None):
         with self.lock:
             payload, redacted = redact_value(copy.deepcopy(payload or {}), self.redaction)

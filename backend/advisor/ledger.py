@@ -90,11 +90,20 @@ def evaluate_entry(entry: dict, report: dict) -> dict:
                 'cumulative_tokens_saved': round(max(0.0, waste_drop) * after['sessions']),
                 'share_of_expected': round(waste_drop / expected, 3) if expected else None}
     worse = base['primary_mean'] and primary_delta > 0.1 * abs(base['primary_mean'])
+    share_before, share_after = base['finding_share'] or 0, after['finding_share'] or 0
+    if base['waste_tokens_mean']:
+        waste_halved = waste_drop >= 0.5 * base['waste_tokens_mean']
+    else:
+        # Latency and failure findings (protocol_overhead, high_error_rate, tool_selection) carry no token
+        # waste, so "waste halved" cannot apply; the primary metric must not have got worse instead.
+        waste_halved = share_before > 0 and primary_delta <= 0
     if success_drop > 0.1 or worse:
         status, why = 'regressed', 'Success fell or the primary metric rose by more than 10% after the change.'
-    elif (after['finding_share'] or 0) <= 0.5 * (base['finding_share'] or 0) and waste_drop >= 0.5 * (base['waste_tokens_mean'] or expected or 1):
-        status, why = 'realized', 'The finding largely stopped recurring and its measured waste fell by at least half.'
-    elif waste_drop > 0 or primary_delta < 0:
+    elif share_after <= 0.5 * share_before and waste_halved:
+        status, why = 'realized', ('The finding largely stopped recurring and its measured waste fell by at least half.'
+                                   if base['waste_tokens_mean'] else
+                                   'The finding largely stopped recurring and its primary metric did not get worse.')
+    elif waste_drop > 0 or primary_delta < 0 or share_after < share_before:
         status, why = 'partial', 'Some improvement, but the finding still recurs or waste fell by less than half.'
     else:
         status, why = 'no_effect', 'No measurable change in the finding or the primary metric.'

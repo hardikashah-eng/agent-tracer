@@ -1,2 +1,4 @@
 # The evidence pack schema is pinned by the SHA-256 of its bytes: never rewrite its line endings.
 backend/evidence/schemas/*.json -text
+# The silent-failure set is pinned by the SHA-256 of its bytes too.
+backend/silent_failures/*.jsonl -text

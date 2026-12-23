@@ -15,6 +15,13 @@ from pathlib import Path
 from .config import HilError
 
 
+# Pin everything in the diff's shape that the user's git config could change, so the output is always
+# one plain unified diff with a/ and b/ prefixes: parse_diff() keys files on the b/ path, and verify()
+# replays it with ``git apply`` (-p1). diff.noprefix, diff.mnemonicPrefix, diff.srcPrefix/dstPrefix,
+# color.ui=always, diff.external and textconv drivers would otherwise reshape or replace it.
+DIFF_FLAGS = ('--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3')
+
+
 def _git(root: Path, *args: str, env: dict | None = None) -> str:
     try:
         out = subprocess.run(['git', *args], cwd=root, env=env, check=True, capture_output=True, text=True)
@@ -39,6 +46,6 @@ def snapshot(root: Path, base_ref: str) -> dict:
             base = _git(root, 'merge-base', base_ref, 'HEAD').strip()
         except HilError:
             base = _git(root, 'rev-parse', base_ref).strip()
-        diff = _git(root, 'diff', '--cached', '--no-color', '--unified=3', base, env=env)
+        diff = _git(root, 'diff', '--cached', *DIFF_FLAGS, base, env=env)
     head = _git(root, 'rev-parse', 'HEAD').strip()
     return {'build_id': f'tree-{tree[:12]}', 'diff': diff, 'head': head, 'base': base}

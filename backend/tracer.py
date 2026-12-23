@@ -94,7 +94,7 @@ class Tracer:
 
     def import_timelines(self, timelines):
         sessions = [Session(id=uuid.uuid4().hex, events=redact_events(copy.deepcopy(events), self.redaction)[0], seq=len(events),
-                            status='interrupted' if any(e['kind'].endswith('.incomplete') for e in events) else 'completed',
+                            status=timeline_status(events),
                             metadata={'source': 'otlp-genai'}, restored=True)
                     for events in timelines]
         with self.lock:
@@ -180,6 +180,26 @@ class Tracer:
                 self.store.save_many(sessions)
             self.sessions.update((s.id, s) for s in sessions)
         return sessions
+
+
+def timeline_status(events):
+    """Status of an imported OTLP timeline (backend.otlp.parse_otlp output).
+
+    failed       a top-level agent span ended with an error status (agent.error), as
+                 Tracer.emit marks a live run whose agent.error event it records
+    interrupted  otherwise, some span never ended (*.incomplete)
+    completed    everything ended without a top-level agent error
+
+    Only top-level agent spans decide failure: a sub-agent or a tool that failed while
+    the run itself finished is an error inside a completed run, not a failed run.
+    """
+    call_ids = {e.get('call_id') for e in events if e.get('call_id')}
+    if any(e.get('kind') == 'agent.error' and e.get('parent_call_id') not in call_ids for e in events):
+        return 'failed'
+    if any(str(e.get('kind', '')).endswith('.incomplete') for e in events):
+        return 'interrupted'
+    return 'completed'
+
 
 def configured_retention():
     hours = os.environ.get('AGENT_TRACER_RETENTION_HOURS')

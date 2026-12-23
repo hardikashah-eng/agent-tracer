@@ -94,16 +94,25 @@ def normalize_usage(provider, usage):
     if usage is None:
         return None
     if provider == 'anthropic':
-        fresh = _count(get(usage, 'input_tokens')) or 0
-        read = _count(get(usage, 'cache_read_input_tokens')) or 0
-        write = _count(get(usage, 'cache_creation_input_tokens')) or 0
+        # A count the provider did not report (missing or None) stays absent, as in the OpenAI branch:
+        # "0 cache reads" is a claim the advisor and OTLP export act on, "not reported" is not.
+        fresh = _count(get(usage, 'input_tokens'))
+        read = _count(get(usage, 'cache_read_input_tokens'))
+        write = _count(get(usage, 'cache_creation_input_tokens'))
         out = _count(get(usage, 'output_tokens'))
-        result = {'input_tokens': fresh + read + write, 'cached_tokens': read, 'cache_read_input_tokens': read,
-                  'cache_creation_input_tokens': write, 'uncached_input_tokens': fresh}
+        result = {}
+        if (parts := [v for v in (fresh, read, write) if v is not None]):
+            result['input_tokens'] = sum(parts)
+        if read is not None:
+            result['cached_tokens'] = result['cache_read_input_tokens'] = read
+        if write is not None:
+            result['cache_creation_input_tokens'] = write
+        if fresh is not None:
+            result['uncached_input_tokens'] = fresh
         if out is not None:
             result['output_tokens'] = out
-            result['total_tokens'] = fresh + read + write + out
-        return result
+            result['total_tokens'] = result.get('input_tokens', 0) + out
+        return result or None
     inp = _count(get(usage, 'prompt_tokens', get(usage, 'input_tokens')))
     out = _count(get(usage, 'completion_tokens', get(usage, 'output_tokens')))
     details_in = get(usage, 'prompt_tokens_details') or get(usage, 'input_tokens_details')

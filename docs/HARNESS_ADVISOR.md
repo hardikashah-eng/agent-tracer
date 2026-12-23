@@ -119,7 +119,7 @@ an estimate of what fixing it would save.
 | `duplicate_fetch` | The same read tool with the same arguments succeeds 2+ times in a session | Efficiency |
 | `large_low_use_result` | Result ≥ threshold tokens, with a low share of its distinctive terms reappearing in later model output (or a reported `used_ratio`) | Efficiency |
 | `dead_schema` | A tool definition is paid for on every turn but called in few sessions | Efficiency |
-| `cache_prefix_unstable` | Low cache-read ratio while the system prompt or tool-definition hash changes between turns | Efficiency |
+| `cache_prefix_unstable` | Low cache-read ratio while the system prompt or tool-definition hash changes between turns. The ratio counts only turns whose provider reported cache reads (0 included); a trace with no cache field gets no finding | Efficiency |
 | `context_dominance` | Conversation history takes most of the late-turn input and keeps growing | Efficiency |
 | `chatty_tool` | Many calls to one read tool per session, with mostly distinct arguments, each needing its own model turn (pagination or per-item fan-out) | Efficiency + latency |
 | `serial_independent_calls` | Consecutive tool calls in separate turns where the later arguments do not depend on the earlier result | Latency |

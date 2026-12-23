@@ -35,6 +35,58 @@ def _maybe_json(value):
     return value
 
 
+CONVERSATION_KEYS = ('gen_ai.conversation.id', 'session.id')
+
+
+def _conversation(attrs: dict):
+    return next((attrs[k] for k in CONVERSATION_KEYS if attrs.get(k)), None)
+
+
+def _key(value):
+    return str(value) if value not in (None, '') else None
+
+
+def _with_trace_conversations(spans) -> list[dict]:
+    """Give spans without a conversation id the conversation their trace belongs to.
+
+    Instrumentations often set gen_ai.conversation.id on some spans only (say the agent or chat span but
+    not its tool calls), which would split one trace into a conversation session and a traceId session.
+    A span with no id takes its nearest ancestor's id; failing that, the trace's id when every span that
+    carries one agrees. A trace that spans several conversations keeps unclaimed spans under its traceId,
+    and spans with no traceId are left alone.
+    Spans are copied, never changed in place.
+    """
+    spans = list(spans)
+    by_id: dict[tuple, dict] = {}
+    per_trace: dict[str | None, set] = {}
+    for span in spans:
+        trace = _key(span.get('traceId'))
+        if _key(span.get('spanId')):
+            by_id[(trace, _key(span.get('spanId')))] = span
+        conv = _conversation(_attrs(span))
+        if conv:
+            per_trace.setdefault(trace, set()).add(str(conv))
+    out = []
+    for span in spans:
+        a = _attrs(span)
+        trace = _key(span.get('traceId'))
+        if trace is None or _conversation(a) or not per_trace.get(trace):
+            out.append(span)
+            continue
+        conv, seen, parent = None, set(), _key(span.get('parentSpanId'))
+        while parent and parent not in seen and (trace, parent) in by_id:
+            seen.add(parent)
+            ancestor = by_id[(trace, parent)]
+            conv = _conversation(_attrs(ancestor))
+            if conv:
+                break
+            parent = _key(ancestor.get('parentSpanId'))
+        if not conv and len(per_trace[trace]) == 1:
+            conv = next(iter(per_trace[trace]))
+        out.append({**span, 'attributes': {**a, 'gen_ai.conversation.id': conv}} if conv else span)
+    return out
+
+
 def _first(attrs: dict, *keys):
     return next((attrs[k] for k in keys if attrs.get(k) is not None), None)
 
@@ -48,7 +100,7 @@ def iter_spans(export: dict):
 def spans_to_sessions(export: dict) -> list[dict]:
     """Group spans by trace (or gen_ai.conversation.id) and emit before/after events per span."""
     sessions: dict[str, list] = {}
-    for span in iter_spans(export):
+    for span in _with_trace_conversations(iter_spans(export)):
         a = _attrs(span)
         sid = str(a.get('gen_ai.conversation.id') or a.get('session.id') or span.get('traceId', 'trace'))
         start = int(span.get('startTimeUnixNano', 0)) / 1e9

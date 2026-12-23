@@ -82,7 +82,20 @@ class Tracer:
     def persist(self, s):
         with self.lock:
             if self.store and self.sessions.get(s.id) is s:
-                self.store.save(s)
+                self.store.save(self._stored(s))
+
+    def redacted_state(self, s):
+        """Session state as it may leave the process, masked like event payloads.
+
+        The agent keeps working on its own unmasked `s.state`; only copies are redacted."""
+        return redact_value(copy.deepcopy(s.state), self.redaction)[0]
+
+    def _stored(self, s):
+        if not s.state:
+            return s
+        snap = copy.copy(s)
+        snap.state = self.redacted_state(s)
+        return snap
 
     def create(self, metadata=None):
         s = Session(id=uuid.uuid4().hex, metadata=redact_value(copy.deepcopy(metadata or {}), self.redaction)[0])

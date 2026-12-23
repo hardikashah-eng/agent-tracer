@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -53,6 +54,65 @@ def _run(cmd, cwd, timeout=600, env=None, shell=False):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout, env=env, shell=shell)
 
 
+_HUNK = re.compile(r'^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@')
+
+
+def _header_path(rest: str) -> str:
+    """The path of a ---/+++ header, without the trailing tab and timestamp that plain `diff -u` adds."""
+    return rest.split('\t', 1)[0]
+
+
+def _prefixed(path: str, prefix: str) -> str:
+    if path == '/dev/null':
+        return path
+    if path.startswith('"'):
+        return '"' + prefix + path[1:]
+    return prefix + path
+
+
+def with_git_prefixes(diff: str) -> str:
+    """Give a unified diff git's ``a/``/``b/`` path prefixes when the model wrote it without them.
+
+    ``git apply`` strips one leading path component (``-p1``), so ``--- src/x.c`` would be read as ``x.c`` and a
+    correct patch would fail to apply. A diff whose headers already carry ``a/`` or ``b/`` is returned unchanged,
+    and so is anything that is not a diff. Only file headers are rewritten: hunk lines that happen to start
+    with ``---`` or ``+++`` are counted out from the ``@@`` line counts and left alone.
+    """
+    lines = diff.split('\n')
+    headers = []  # (index, kind) of the ---, +++ and `diff --git` lines outside hunks
+    old = new = 0
+    for i, line in enumerate(lines):
+        if old > 0 or new > 0:
+            if line.startswith('-'):
+                old -= 1
+            elif line.startswith('+'):
+                new -= 1
+            elif not line.startswith('\\'):
+                old -= 1
+                new -= 1
+            continue
+        m = _HUNK.match(line)
+        if m:
+            old = int(m.group(1)) if m.group(1) is not None else 1
+            new = int(m.group(2)) if m.group(2) is not None else 1
+        elif line.startswith('--- ') or line.startswith('+++ ') or line.startswith('diff --git '):
+            headers.append((i, line[:4]))
+    paths = [_header_path(lines[i][4:]).lstrip('"') for i, kind in headers if kind in ('--- ', '+++ ')]
+    if not paths or any(p.startswith(('a/', 'b/')) for p in paths):
+        return diff
+    for i, kind in headers:
+        line = lines[i]
+        if kind == 'diff':
+            names = line[len('diff --git '):]
+            half = len(names) // 2
+            if len(names) % 2 == 1 and names[half] == ' ' and names[:half] == names[half + 1:]:
+                lines[i] = f'diff --git a/{names[:half]} b/{names[:half]}'
+            continue
+        path, sep, stamp = line[4:].partition('\t')
+        lines[i] = kind + _prefixed(path, 'a/' if kind == '--- ' else 'b/') + sep + stamp
+    return '\n'.join(lines)
+
+
 def propose(client, suggestion: dict, content: str, n: int = 2, hardware: str = 'the target') -> list[dict]:
     remedies = '\n'.join(f"- {r['id']}: {r['how']} (trade-off: {r['tradeoff']})" for r in suggestion['remedies'])
     lines = content.splitlines()
@@ -72,7 +132,8 @@ def propose(client, suggestion: dict, content: str, n: int = 2, hardware: str = 
     out = []
     for p in (reply.get('patches') or [])[:n]:
         if isinstance(p, dict) and isinstance(p.get('diff'), str) and p.get('remedy') in valid_ids:
-            out.append({'remedy': p['remedy'], 'explanation': str(p.get('explanation', ''))[:300], 'diff': p['diff']})
+            out.append({'remedy': p['remedy'], 'explanation': str(p.get('explanation', ''))[:300],
+                        'diff': with_git_prefixes(p['diff'])})
     return out
 
 

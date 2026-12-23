@@ -140,7 +140,14 @@ def _openai_responses(response, capture):
             texts.extend(get(part, 'text') for part in items(get(item, 'content')))
         elif kind and kind.endswith('_call'):
             calls.append(kind)
-    return {'finish_reason': get(response, 'status')}, [c for c in calls if c], texts
+    fields = {'finish_reason': get(response, 'status')}
+    if get(response, 'status') == 'incomplete':
+        fields['incomplete_reason'] = get(get(response, 'incomplete_details'), 'reason')
+    elif get(response, 'status') == 'failed':  # the SDK returns a failed response instead of raising
+        error = get(response, 'error')
+        fields['success'] = False
+        fields['error'] = _clip(str(get(error, 'message') or get(error, 'code') or 'response failed'))[:500]
+    return fields, [c for c in calls if c], texts
 
 
 def _anthropic(response, capture):
@@ -188,6 +195,10 @@ def error_payload(provider, exc):
     return payload
 
 
+# A Responses stream ends with exactly one of these; each carries the final response with its usage.
+RESPONSES_TERMINAL = ('response.completed', 'response.incomplete', 'response.failed')
+
+
 class StreamState:
     """Accumulate what a streamed response reports, chunk by chunk."""
 
@@ -219,8 +230,11 @@ class StreamState:
                     usage['total_tokens'] = usage.get('input_tokens', 0) + out
                     self.usage = usage
             return
-        if kind == 'response.completed':  # OpenAI Responses API stream
+        if kind in RESPONSES_TERMINAL:  # OpenAI Responses API stream: the last event carries the whole response
             self.final = get(chunk, 'response')
+            return
+        if kind in ('response.created', 'response.in_progress'):  # keep the model if the stream stops early
+            self.model = get(get(chunk, 'response'), 'model') or self.model
             return
         self.model = get(chunk, 'model') or self.model
         for choice in items(get(chunk, 'choices')):

@@ -96,13 +96,42 @@ def normalize_path(path: str) -> str:
     return path.lstrip('/')
 
 
+def _is_absolute(path: str) -> bool:
+    return path.startswith('/') or (len(path) >= 3 and path[0].isalpha() and path[1] == ':' and path[2] == '/')
+
+
+def relative_to_root(path: str, root: str | None) -> str:
+    """``path`` relative to the project ``root`` when it is an absolute path inside it, else ``path`` unchanged.
+
+    Coding agents such as Claude Code pass absolute paths to their edit tools
+    (``/work/app/src/brake/a.c``), while manifest patterns are repository-relative
+    (``src/brake/*``). Windows drive paths compare case-insensitively.
+    """
+    import posixpath
+
+    path = str(path).replace('\\', '/')
+    if not root or not _is_absolute(path):
+        return path
+    base = posixpath.normpath(str(root).replace('\\', '/'))
+    if not _is_absolute(base):
+        return path
+    full = posixpath.normpath(path)
+    fold = base[1:2] == ':'
+    a, b = (full.lower(), base.lower()) if fold else (full, base)
+    prefix = b if b.endswith('/') else b + '/'
+    return full[len(prefix):] if a.startswith(prefix) and len(a) > len(prefix) else path
+
+
 def _matches(path: str, patterns) -> bool:
     return any(fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(path, p.rstrip('/') + '/*') for p in patterns or [])
 
 
-def classify_path(path: str, manifest: dict) -> dict:
-    """Return the component, ASIL and test-file flag for a repository path."""
-    path = normalize_path(path)
+def classify_path(path: str, manifest: dict, root: str | None = None) -> dict:
+    """Return the component, ASIL and test-file flag for a repository path.
+
+    ``root`` is the project directory; an absolute ``path`` inside it is made relative first.
+    """
+    path = normalize_path(relative_to_root(path, root))
     hits = [c for c in manifest['components'] if _matches(path, c.get('paths')) or _matches(path, c.get('test_paths'))]
     comp = max(hits, key=lambda c: asil_rank(c['asil'])) if hits else None
     is_test = (bool(comp) and _matches(path, comp.get('test_paths'))) or _matches(path, manifest['test_path_patterns'])

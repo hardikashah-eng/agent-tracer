@@ -13,7 +13,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
 from .ui_assets import find_ui_dir
-from .validation_errors import json_safe
 from .diagnosis import diagnose
 import copy
 from .agent import example_agent
@@ -40,6 +39,7 @@ from typing import Any
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 import json
+from .validation_errors import json_safe
 
 
 def load_catalog():
@@ -73,12 +73,6 @@ async def lifespan(_app):
 app = FastAPI(title='Agent Tracer', version='1.1.0', lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:5173', 'http://127.0.0.1:5173'], allow_credentials=True, allow_methods=['*'], allow_headers=['*'])
 
-
-@app.exception_handler(RequestValidationError)
-async def request_validation_error(_request: Request, exc: RequestValidationError):
-    """FastAPI's default 422 body, made renderable when the rejected input holds NaN or Infinity."""
-    return JSONResponse(status_code=422, content={'detail': json_safe(jsonable_encoder(exc.errors()))})
-
 class SessionMetadata(BaseModel):
     metadata: dict[str, str] = Field(default_factory=dict)
 
@@ -107,6 +101,12 @@ class IngestRequest(BaseModel):
 
 class Command(BaseModel):
     action: str
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error(_request: Request, exc: RequestValidationError):
+    """FastAPI's default 422 body, made renderable when the rejected input holds NaN or Infinity."""
+    return JSONResponse(status_code=422, content={'detail': json_safe(jsonable_encoder(exc.errors()))})
+
 
 def get_session(sid):
     s = tracer.get(sid)

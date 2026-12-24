@@ -15,15 +15,19 @@ Date: 2026-12-24 · Status: implemented on `claude/2026-12-24-ledger-finite-appl
   editing the SQLite file. A Python client sends `NaN` for `float('nan')` without complaint.
 
 ## Change
-- `LedgerRequest.applied_at` is `Field(default=None, allow_inf_nan=False)`. Non-finite values,
-  including the strings `"inf"` and `"nan"`, now fail validation with 422 before anything is
-  stored. Omitted, `null` and finite numbers behave as before.
+- `advisor_ledger_add` calls a new `finite_applied_at()` first, which answers 422
+  "applied_at must be a finite number of Unix seconds" for `NaN`, `Infinity`, `-Infinity` and
+  `1e999` before anything is stored. Omitted, `null` and finite numbers behave as before.
+- The check is in the route, not in `LedgerRequest`. A first version used
+  `Field(allow_inf_nan=False)`, but pydantic's error echoes the input, and FastAPI's default 422
+  body is rendered with `allow_nan=False`, so CI showed the refusal itself turning into a 500.
 - `docs/HARNESS_ADVISOR.md` says the field is Unix seconds and must be finite.
 
 ## Alternatives considered
 - Check in `advisor/ledger.make_entry`. Not done here: the API boundary is where a stored,
-  server-breaking value enters, and a model constraint gives the standard 422 body without a
-  hand-written check. The CLI's `--applied-at` (`type=float`) also accepts `nan` and `inf` and
+  server-breaking value enters.
+- A model constraint, or a custom validation-error handler. The constraint's 422 can't be
+  rendered (see above), and a global handler would change every route's error body. The CLI's `--applied-at` (`type=float`) also accepts `nan` and `inf` and
   writes them to the JSON ledger file; that is a follow-up in `backend/advisor/`.
 - Serialize responses with `allow_nan=True`. Rejected: the output would not be valid JSON and
   the browser's `JSON.parse` would fail instead.
@@ -37,7 +41,8 @@ Date: 2026-12-24 · Status: implemented on `claude/2026-12-24-ledger-finite-appl
   affect that entry's before/after windows.
 
 ## Tests
-- `tests/test_ledger_finite_applied_at.py`: builds `LedgerRequest` from `backend/main.py`'s
-  source with `ast` so it runs without FastAPI (non-finite rejected, finite and missing kept),
+- `tests/test_ledger_finite_applied_at.py`: builds `finite_applied_at` from `backend/main.py`'s
+  source with `ast` so it runs without FastAPI (non-finite refused with a renderable 422,
+  finite and missing kept, route checks before storing),
   plus an API test, skipped when FastAPI is missing, that posts raw `NaN`/`Infinity`/`1e999`
   bodies, expects 422, checks nothing was stored and that the ledger and advisor still answer 200.

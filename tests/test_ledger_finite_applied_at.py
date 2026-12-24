@@ -13,35 +13,50 @@ import math
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel, Field, ValidationError
 
 MAIN = Path(__file__).resolve().parent.parent / 'backend' / 'main.py'
 NON_FINITE_BODIES = ('NaN', 'Infinity', '-Infinity', '1e999')
 
 
-def ledger_request_model():
-    """Build LedgerRequest from backend/main.py's source, so this runs without FastAPI installed."""
+class Refused(Exception):
+    """Stand-in for fastapi.HTTPException, so these tests run without FastAPI installed."""
+
+    def __init__(self, status_code, detail):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def finite_applied_at():
+    """Build finite_applied_at from backend/main.py's source, so this runs without FastAPI."""
     tree = ast.parse(MAIN.read_text(encoding='utf-8'))
-    node = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == 'LedgerRequest')
-    namespace = {'BaseModel': BaseModel, 'Field': Field}
+    node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'finite_applied_at')
+    namespace = {'math': math, 'HTTPException': Refused}
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(MAIN), 'exec'), namespace)
-    return namespace['LedgerRequest']
+    return namespace['finite_applied_at']
 
 
 @pytest.mark.parametrize('literal', NON_FINITE_BODIES)
-def test_model_rejects_non_finite_applied_at(literal):
-    body = json.loads(f'{{"recommendation_id": "r", "applied_at": {literal}}}')
-    assert not math.isfinite(body['applied_at'])  # json.loads really does hand these over
-    with pytest.raises(ValidationError):
-        ledger_request_model().model_validate(body)
+def test_non_finite_applied_at_is_refused_with_422(literal):
+    value = json.loads(f'{{"applied_at": {literal}}}')['applied_at']
+    assert not math.isfinite(value)  # json.loads really does hand these over
+    with pytest.raises(Refused) as refused:
+        finite_applied_at()(value)
+    assert refused.value.status_code == 422
+    json.dumps({'detail': refused.value.detail}, allow_nan=False)  # the 422 body itself can be rendered
 
 
-def test_model_keeps_finite_and_missing_applied_at():
-    model = ledger_request_model()
-    assert model.model_validate({'recommendation_id': 'r'}).applied_at is None
-    assert model.model_validate({'recommendation_id': 'r', 'applied_at': None}).applied_at is None
-    assert model.model_validate({'recommendation_id': 'r', 'applied_at': 2000}).applied_at == 2000.0
-    assert model.model_validate({'recommendation_id': 'r', 'applied_at': 0}).applied_at == 0.0
+def test_finite_and_missing_applied_at_pass_through():
+    check = finite_applied_at()
+    assert check(None) is None
+    assert check(2000.0) == 2000.0
+    assert check(0.0) == 0.0
+
+
+def test_route_checks_applied_at_before_anything_is_stored():
+    source = MAIN.read_text(encoding='utf-8')
+    route = source[source.index("def advisor_ledger_add("):]
+    assert route.index('finite_applied_at(req.applied_at)') < route.index('ledger_store.add(')
 
 
 def test_api_refuses_non_finite_applied_at_and_ledger_stays_readable():

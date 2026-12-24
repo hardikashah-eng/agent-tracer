@@ -66,6 +66,18 @@ def choose_port(host, requested, free=port_free):
     raise SystemExit(f'agent-tracer: no free port in {DEFAULT_PORT}-{DEFAULT_PORT + PORT_SEARCH - 1}; use --port')
 
 
+def server_url(host, port):
+    """The URL to print and open: loopback and wildcard binds as localhost, IPv6 literals in brackets."""
+    if host in ('127.0.0.1', '0.0.0.0', '::', 'localhost'):
+        url_host = 'localhost'
+    elif ':' in host:
+        # RFC 3986: an IPv6 literal goes in brackets, and a zone ID's % is written %25 (RFC 6874).
+        url_host = '[' + host.replace('%', '%25') + ']'
+    else:
+        url_host = host
+    return f'http://{url_host}:{port}/'
+
+
 def wait_then_open(url, host, port, *, opener=webbrowser.open, timeout=15.0, connect=socket.create_connection):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -124,8 +136,7 @@ def main(argv=None, *, run=None, opener=webbrowser.open, free=port_free, env=Non
     port = choose_port(args.host, args.port, free)
     from .ui_assets import find_ui_dir
     ui = find_ui_dir(env)
-    url_host = 'localhost' if args.host in ('127.0.0.1', '0.0.0.0', '::', 'localhost') else args.host
-    url = f'http://{url_host}:{port}/'
+    url = server_url(args.host, port)
     print(f'agent-tracer {version()} on {url}', file=sys.stderr)
     print(f'  traces: {db}', file=sys.stderr)
     if ui is None:

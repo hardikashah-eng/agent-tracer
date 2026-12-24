@@ -55,7 +55,8 @@ flowchart LR
 
 - `backend/instrument/extract.py`: provider tables (client attribute paths and class paths),
   request summary, response extraction for each operation, usage normalization, error
-  classification (HTTP 429 and 5xx, timeouts and connection errors are retryable) and
+  classification (HTTP 408, 409, 429 and 5xx, as the SDKs retry them unless their `x-should-retry`
+  header says otherwise; timeouts and connection errors are retryable) and
   `StreamState` for chat chunks, Responses `response.completed` events and Anthropic stream events.
   It reads attributes or dict keys, so it needs no SDK import.
 - `backend/instrument/__init__.py`: `_wrap` replaces `create` with a wrapper that keeps the

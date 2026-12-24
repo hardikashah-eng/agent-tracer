@@ -176,13 +176,26 @@ def after_payload(provider, operation, response, capture, state=None):
     return payload
 
 
+# The statuses the OpenAI and Anthropic Python SDKs retry by themselves: request timeout, lock
+# timeout, rate limit and server errors. Their ``x-should-retry`` response header overrides this.
+SDK_RETRY_STATUSES = (408, 409, 429)
+
+
+def _sdk_retries(exc, status):
+    headers = get(get(exc, 'response'), 'headers')
+    hint = headers.get('x-should-retry') if callable(getattr(headers, 'get', None)) else None
+    if hint in ('true', 'false'):
+        return hint == 'true'
+    return status in SDK_RETRY_STATUSES or status >= 500
+
+
 def error_payload(provider, exc):
     status = get(exc, 'status_code')
     payload = {'provider': provider, 'error_type': type(exc).__name__, 'error': _clip(str(exc))[:500] or type(exc).__name__,
                'success': False}
     if type(status) is int:
         payload['status_code'] = status
-        payload['retryable'] = status == 429 or status >= 500
+        payload['retryable'] = _sdk_retries(exc, status)
     elif type(exc).__name__ in ('APIConnectionError', 'APITimeoutError', 'TimeoutError', 'ConnectionError'):
         payload['retryable'] = True
     return payload

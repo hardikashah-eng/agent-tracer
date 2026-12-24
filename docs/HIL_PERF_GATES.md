@@ -116,7 +116,9 @@ score = pattern_risk × hot_factor × headroom_factor     (combined with static-
   profile's measured metrics. Less headroom raises the score.
 - **Static growth** comes from `build.metrics` events: binary size, stack,
   register spills or any metric with `{baseline, candidate}`. Growth above 5%
-  adds risk.
+  adds risk. A reading that names a manifest `task` counts for that task only,
+  and makes it an affected task even if no edit maps to it; a reading with no
+  `task` (or an unknown one) counts for every task the edits touch.
 
 Tiers come from the score: **low** below 0.3, **medium** below 0.6, **high** above.
 

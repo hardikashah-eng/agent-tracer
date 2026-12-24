@@ -275,7 +275,7 @@ The ledger reports realized tokens saved per session, cumulative tokens saved, a
   `backend.advisor.verify` (`verification_plans`, `evaluate_plan`) and `backend.advisor.ledger`
   (`make_entry`, `evaluate_ledger`, `SQLiteLedger`, `JSONLedger`).
 - **API:**
-  - `GET /api/advisor?session_id=…&judge=true&plans=3` (all captured sessions when no IDs) and
+  - `GET /api/advisor?session_id=…&judge=true&plans=3` (all captured sessions when no IDs; a repeated ID counts once) and
     `GET /api/sessions/{id}/advisor?judge=true`. Reports include `verification_plans`, `ledger` and `judge`.
   - `GET /api/advisor/judge`: is a judge configured?
   - `GET /api/advisor/verification?top=3` and `POST /api/advisor/verification/evaluate` with `{"plan": …}`

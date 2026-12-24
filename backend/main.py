@@ -24,6 +24,7 @@ from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
 from .overview import overview as session_overview
+from .session_select import select_sessions
 from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
@@ -200,8 +201,7 @@ def session_usage_report(sid: str):
 
 @app.get('/api/usage')
 def usage_report(session_id: list[str] | None = Query(default=None)):
-    chosen = [get_session(sid) for sid in session_id] if session_id else [
-        s for s in tracer.all() if not (s.metadata or {}).get('analysis')]
+    chosen = _chosen_sessions(session_id)
     return sessions_usage([{'id': s.id, 'events': copy.deepcopy(s.events)} for s in chosen], _prices())
 
 
@@ -212,9 +212,7 @@ ledger_store = SQLiteLedger(os.environ.get('AGENT_TRACER_DB', 'data/agent-tracer
 judge_cache: dict = {}
 
 def _chosen_sessions(session_id):
-    if session_id:
-        return [get_session(sid) for sid in session_id]
-    return [s for s in tracer.all() if not (s.metadata or {}).get('analysis')]
+    return select_sessions(session_id, get_session, tracer.all)
 
 def _run_advisor(chosen, use_judge=False, plans=3):
     judge = None

@@ -51,6 +51,11 @@ tools (`hil_check`, `hil_run`, `hil_wait`, `hil_status`, `hil_cancel`, `hil_sugg
 | 4 | the target build failed |
 | 5 | pending: still running, timed out, cancelled, or rig failures after retries |
 
+Over MCP, codes 2–5 come back with `isError: true`, with one exception: a job
+that is still on the rig when `hil_wait` times out or `hil_status` polls it
+(status `pending`) is a normal result, not a tool error. Call `hil_wait` again
+later; the change stays uncleared until the job finishes.
+
 ## What `hil run` does
 
 1. **Reads the change from git.** It takes the diff against `base_ref`, including

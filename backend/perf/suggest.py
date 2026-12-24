@@ -189,7 +189,8 @@ def suggest_for_edits(edits: list, manifest: dict, profile: dict | None = None, 
             if s['remedies']:
                 pid, rid = s['pattern'], s['remedies'][0]['id']
                 residual = next(r.residual for r in PLAYBOOK[pid] if r.id == rid)
-                best[pid] = min(best.get(pid, (1.0, rid))[0], residual), rid
+                if pid not in best or residual < best[pid][0]:  # name the remedy whose residual is scored
+                    best[pid] = residual, rid
         after = score_edits(edits, manifest, profile, calibration, functions_by_path, static,
                             weight_overrides={pid: res for pid, (res, _) in best.items()})
         combined = {'remedies': sorted({rid for _, rid in best.values()}), 'score_after': after['score'],

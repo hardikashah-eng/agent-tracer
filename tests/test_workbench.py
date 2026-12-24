@@ -129,8 +129,8 @@ def test_explicit_ids_handle_concurrent_same_name_calls():
     t.emit(s,'tool.before','x',{'arguments':{'x':2},'call_id':'b'})
     t.emit(s,'tool.after','x',{'call_id':'b','success':True})
     t.emit(s,'tool.error','x',{'call_id':'a','error':'timeout','error_type':'TimeoutError'})
-    calls=records(s.events)
-    assert calls[0]['arguments']=={'x':2}
+    calls={c['call_id']:c for c in records(s.events)}
+    assert calls['a']['arguments']=={'x':1} and calls['b']['arguments']=={'x':2}
     assert s.events[-1]['error']['type']=='TimeoutError'
 
 

@@ -122,7 +122,9 @@ Rebuild and restart after frontend changes.
 ## 6. Connect a separate Python agent
 
 External integration is telemetry-only: it can report events but cannot honor
-pause/step commands. Use the sidecar session picker to inspect external sessions.
+pause/step commands. The command endpoint answers 409 for pause, step, resume and
+cancel on an external session, and the sidecar shows that message. Use the sidecar
+session picker to inspect external sessions.
 
 Set the same token in the backend terminal and the client terminal.
 Generate a token with:
@@ -299,7 +301,7 @@ this test suite.
 | UI is blank or JS assets return 404 | Build frontend, then restart backend; or use Vite on port 5173. |
 | WebSocket disconnected | Confirm backend port 8000 is reachable; inspect browser and backend logs. |
 | External ingestion returns 401 | Set the same nonempty token in the backend and client; restart backend after changing its environment. |
-| Pause/step has no effect on an external agent | External integration is telemetry-only; use cooperative in-process checkpoints for controls. |
+| Pause/step on an external agent answers 409 "telemetry-only" | External integration is telemetry-only; use cooperative in-process checkpoints for controls. |
 | No diagnosis findings | Emit explicit failure fields, arguments, and context/provenance; absence of findings does not mean no failure occurred. |
 | Sessions disappeared | Check AGENT_TRACER_DB and working directory; traces persist, but unfinished runs become interrupted. |
 | Port already in use | Stop the existing process. If changing backend ports, update Vite proxy targets and client URLs. |

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
 from .ui_assets import find_ui_dir
 from .diagnosis import diagnose
+from .controls import command_refusal
 import copy
 from .agent import example_agent
 from .efficiency import analyze
@@ -388,6 +389,7 @@ async def remove_breakpoint(sid: str, index: int):
 async def command(sid: str, cmd: Command):
     s = get_session(sid)
     if s.restored: raise HTTPException(409, 'Restored traces are read-only; start a new run')
+    if refusal := command_refusal(s, cmd.action): raise HTTPException(409, refusal)
     if cmd.action == 'cancel':
         if s.task and not s.task.done(): s.task.cancel()
     elif cmd.action in ('pause', 'resume', 'step'):

@@ -142,9 +142,11 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
                                      f"Smoke set not run: {', '.join(smoke)}.", [r['seq'] for r in valid], [],
                                      'Always include the smoke set; it catches what the impact mapping misses.'))
         total = set(s for t in manifest['tasks'] for s in t['scenarios']) | set(manifest['smoke_scenarios'])
-        if covered < total and not any(e.get('kind') == 'hil.plan' for e in events):
+        # Count only manifest scenarios: extra ones a rig reports (e.g. a boot check) do not make up for skipped ones.
+        ran = covered & total
+        if ran != total and not any(e.get('kind') == 'hil.plan' for e in events):
             findings.append(_finding('PERF-006', 'Reduced HIL scope without a recorded rationale', 'warning', 'scope',
-                                     f'{len(covered)} of {len(total)} scenarios ran and no hil.plan event records why.',
+                                     f'{len(ran)} of {len(total)} scenarios ran and no hil.plan event records why.',
                                      [r['seq'] for r in valid], [],
                                      'Emit the plan from POST /api/hil/impact (or python -m backend.perf.plan) as a hil.plan event.'))
         short = [r for r in valid if isinstance(r['repetitions'], int) and r['repetitions'] < plan['repetitions']]

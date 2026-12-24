@@ -66,8 +66,12 @@ def run(mode: str, event: dict) -> tuple[int, str]:
 
 
 def _has_config_above(cwd) -> bool:
-    start = Path(cwd or '.').resolve()
-    return any((d / '.hil.json').exists() for d in [start, *start.parents])
+    # Use the same lookup as load_project: it stops at the nearest .hil.json or
+    # .git, so a nested repo (submodule, worktree, vendored checkout) under a HIL
+    # project is its own unconfigured project. Searching every parent instead
+    # made its pushes fail with "HIL gate could not run".
+    from .config import find_root  # local import keeps the module's import block untouched
+    return (find_root(Path(cwd or '.').resolve()) / '.hil.json').exists()
 
 
 def main(argv=None) -> int:

@@ -104,7 +104,9 @@ client.emit('infra.metrics', 'worker', {
 Emit `agent.completed` or `agent.failed` to mark an external run terminal.
 **Infrastructure cohorts** shows failure rates by dimension plus timing samples,
 means, and nearest-rank p95. Only completed/failed runs enter outcome cohorts;
-missing metadata and other statuses are reported. Sparse samples and scenario
+missing metadata and other statuses are reported. A run that lacks a field, or
+sends it as null, joins no cohort for that field, not even one whose value is the
+text `None`. Sparse samples and scenario
 assignment can confound associations; a high node failure rate is not proof that
 the node is faulty. No Kubernetes/Jenkins/XTest connectors are included.
 

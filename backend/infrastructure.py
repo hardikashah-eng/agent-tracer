@@ -10,7 +10,8 @@ def correlate(sessions):
     for field in FIELDS:
         values = sorted({str(s.metadata[field]) for s in completed if s.metadata.get(field) is not None})
         for value in values:
-            cohort = [s for s in completed if str(s.metadata.get(field)) == value]
+            # A run without this field (or with null) is missing metadata, not the string 'None'.
+            cohort = [s for s in completed if s.metadata.get(field) is not None and str(s.metadata[field]) == value]
             failures = [s for s in cohort if s.status == 'failed']
             groups.append(dict(field=field, value=value, runs=len(cohort), failed=len(failures),
                                failure_rate=len(failures)/len(cohort), session_ids=[s.id for s in cohort], timing=timings(cohort),

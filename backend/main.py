@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
+from .breakpoints import breakpoint_refusal
 from .ui_assets import find_ui_dir
 from .diagnosis import diagnose
 import copy
@@ -376,7 +377,9 @@ def session(sid: str): return snapshot(get_session(sid))
 
 @app.post('/api/sessions/{sid}/breakpoints')
 async def add_breakpoint(sid: str, bp: Breakpoint):
-    s = get_session(sid); s.breakpoints.append(bp.model_dump()); tracer.persist(s); return snapshot(s)
+    s = get_session(sid)
+    if refusal := breakpoint_refusal(s): raise HTTPException(409, refusal)
+    s.breakpoints.append(bp.model_dump()); tracer.persist(s); return snapshot(s)
 
 @app.delete('/api/sessions/{sid}/breakpoints/{index}')
 async def remove_breakpoint(sid: str, index: int):

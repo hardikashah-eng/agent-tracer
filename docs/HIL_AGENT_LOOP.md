@@ -100,7 +100,7 @@ Note: Rig failure (rig orin-x-rig-01: flashing timed out); retrying on another r
   no passing result, and tells it what to run. Finishing is blocked at most
   `stop_block_limit` times per build (default 2), so a farm outage can't trap
   the agent.
-- **PreToolUse:** blocks `git push`, `gh pr create/merge/ready`, PR-creating
+- **PreToolUse:** blocks `git push` (also `git -C dir push` and other git options), `gh pr create/merge/ready`, PR-creating
   `gh api` calls and PR-creating MCP tools until HIL clears the change. It
   stays blocked; there is no limit. A broken configuration blocks the push
   (fails closed).

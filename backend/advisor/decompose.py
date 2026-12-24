@@ -1,11 +1,26 @@
 """Step 1: latency and token-budget decomposition per session."""
 from __future__ import annotations
 
+import hashlib
+import json
 from collections import defaultdict
 
 from .model import SessionTrace
 
 CATEGORIES = ('system', 'tool_definitions', 'conversation', 'tool_results', 'other')
+
+
+def _content_hash(m: dict) -> str:
+    """The message's content_hash, or a SHA-256 of its whole content serialised as snapshot_context does.
+
+    Hashing only a leading slice would miss a prompt that changes after it (a timestamp at the end of the
+    system prompt is the classic cache breaker), and would put raw prompt text into prefix_hash.
+    """
+    if m.get('content_hash'):
+        return m['content_hash']
+    content = m.get('content', '')
+    text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
 def _snapshot_composition(snapshot: dict | None, catalog: dict) -> tuple[dict, dict, dict, str | None]:
@@ -32,7 +47,7 @@ def _snapshot_composition(snapshot: dict | None, catalog: dict) -> tuple[dict, d
             by_server[m.get('source') or 'unknown'] += tokens
         elif cat == 'system':
             cats['system'] += tokens
-            system_hashes.append(m.get('content_hash') or str(m.get('content', ''))[:200])
+            system_hashes.append(_content_hash(m))
         elif cat == 'conversation':
             cats['conversation'] += tokens
         else:

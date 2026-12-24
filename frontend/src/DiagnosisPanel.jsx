@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import './diagnosis.css';
+import {readDiagnosisError} from './diagnosisError.js';
 
 export default function DiagnosisPanel({sid, events, api='', onEvidence}) {
   const [report,setReport]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -10,7 +11,7 @@ export default function DiagnosisPanel({sid, events, api='', onEvidence}) {
     setBusy(true);setError('');
     try {
       const response=await fetch(`${api}/api/sessions/${encodeURIComponent(sid)}/diagnosis`);
-      if(!response.ok) throw Error(`Diagnosis failed (${response.status})`);
+      if(!response.ok) throw Error(await readDiagnosisError(response));
       const data=await response.json();
       if(ticket===generation.current)setReport(data);
     } catch(e) {if(ticket===generation.current)setError(e.message);}

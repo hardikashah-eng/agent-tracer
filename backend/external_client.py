@@ -7,6 +7,7 @@ class TelemetryClient:
         self.base_url = base_url.rstrip('/')
         self.token = token
         self.session_id = None
+        self._tool_warned = False
 
     def _post(self, path, payload):
         data = json.dumps(payload).encode('utf-8')
@@ -32,11 +33,30 @@ class TelemetryClient:
         """Record a live tool invocation; only call from your live harness, never replay."""
         import uuid
         cid = uuid.uuid4().hex
-        self.emit('tool.before', name, {'arguments': arguments}, call_id=cid, parent_call_id=parent_call_id)
+        self._emit_quietly('tool.before', name, {'arguments': arguments}, call_id=cid, parent_call_id=parent_call_id)
         try:
             result = function(**arguments)
         except Exception as exc:
-            self.emit('tool.error', name, {'error': str(exc), 'error_type': type(exc).__name__, 'success': False}, call_id=cid)
+            self._emit_quietly('tool.error', name, {'error': str(exc), 'error_type': type(exc).__name__, 'success': False}, call_id=cid)
             raise
-        self.emit('tool.after', name, {'result': result, 'success': True}, call_id=cid)
+        self._emit_quietly('tool.after', name, {'result': result, 'success': True}, call_id=cid)
         return result
+
+    def _emit_quietly(self, kind, name, payload, **ids):
+        """emit() for tool(): the tool's own outcome must not depend on the tracer being up.
+
+        A tracer that is down, slow, rejects the token or answers garbage would otherwise stop
+        the tool from running (tool.before), turn a tool that succeeded into an exception after
+        its side effects (tool.after), or replace the tool's own exception (tool.error). The
+        failure is logged once per client and the event is dropped (no buffer, no retry).
+        Calling tool() before connect() is a usage error and still raises.
+        """
+        if not self.session_id:
+            raise RuntimeError('Call connect() first')
+        try:
+            self.emit(kind, name, payload, **ids)
+        except Exception as exc:  # recording must never break the traced program
+            if not self._tool_warned:
+                import logging
+                logging.getLogger(__name__).warning('agent-tracer could not record %s for tool %r: %s', kind, name, exc)
+                self._tool_warned = True

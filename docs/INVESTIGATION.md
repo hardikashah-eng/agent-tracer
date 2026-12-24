@@ -26,6 +26,9 @@ IDs. Use `parent_call_id` for nesting and `payload.step_id` for alignment betwee
 runs. IDs are unique within a run, not equivalent across different runs.
 `TelemetryClient.tool(name, arguments, function)` records a synchronous live tool,
 including structured exception type/message. This helper is not used by replay.
+If the tracer cannot be reached or rejects an event, `tool()` still runs the tool and returns
+its result or re-raises its own exception; the event is dropped and a warning is logged once
+per client. `emit()` itself still raises, so a caller can handle telemetry errors there.
 
 **Compare runs** aligns kind + step_id (or name) + occurrence, detects sequence
 insertions/deletions and payload changes, and ignores timestamps/request/call IDs.

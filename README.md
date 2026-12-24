@@ -148,7 +148,7 @@ uvicorn backend.main:app --port 8000
 python -m examples.external_agent
 ```
 
-The standalone Python client is in `backend/external_client.py`. Create an external session with `POST /api/external/sessions`, then send `{kind,name,payload}` to `POST /api/external/sessions/{id}/events` using `X-Tracer-Token`. WebSocket subscribers receive events live. External ingestion is **telemetry-only**; it cannot pause or step the remote harness. Only cooperative in-process harnesses can honor debugger controls.
+The standalone Python client is in `backend/external_client.py`. Create an external session with `POST /api/external/sessions`, then send `{kind,name,payload}` to `POST /api/external/sessions/{id}/events` using `X-Tracer-Token`. WebSocket subscribers receive events live. External ingestion is **telemetry-only**; it cannot pause or step the remote harness, so `POST /api/sessions/{id}/command` answers 409 for pause, step, resume and cancel on an external session. Only cooperative in-process harnesses can honor debugger controls.
 
 **Security:** The ingest token protects only the two external write endpoints. The other API and WebSocket endpoints remain unauthenticated, so this is a local trusted-development prototype; do not expose it on a shared network or embed it on untrusted origins. Redact sensitive payloads before sending. CORS and iframe framing need production hardening.
 

@@ -39,7 +39,7 @@ Reproduced on main with `python3 setup.py build_py` / `sdist` on a copy of the t
   "don't run npm, ship what's in `backend/ui`" should instead leave it unset: `bundle_ui()`
   already copies a fresh `frontend/dist` without npm, and keeps `backend/ui` when there are no
   frontend sources (the sdist case).
-- Clearing `build/lib/backend/ui` costs one re-copy of the UI per build (a few hundred KB).
+- Clearing `build/lib/backend/ui` costs one re-copy of the built UI per build.
 - `pip install -e .` in the default (lenient) editable mode still sees `backend/ui` through the
   source tree; the flag is about built packages.
 

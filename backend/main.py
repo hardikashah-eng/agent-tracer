@@ -16,7 +16,8 @@ import copy
 from .agent import example_agent
 from .efficiency import analyze
 from .usage import configured_prices, session_usage, sessions_usage
-from .causal import provenance, experiment
+from .causal import provenance
+from .experiments import SnapshotNotFound, run_ablation
 from .comparison import compare
 from .otlp import MAX_BODY, parse_otlp
 from .otlp_export import session_to_otlp
@@ -364,12 +365,9 @@ def context_provenance(sid: str):
 @app.post('/api/sessions/{sid}/experiments')
 async def run_experiment(sid: str, req: AblationRequest):
     s = get_session(sid)
-    selected = next((e for e in s.events if e['kind'] == 'context.snapshot' and e['seq'] == req.snapshot_seq), None)
-    if not selected: raise HTTPException(404, 'Context snapshot not found')
-    try: result = experiment(selected, req.remove_ids, req.trials, req.seed)
+    try: return run_ablation(tracer, s, req.snapshot_seq, req.remove_ids, req.trials, req.seed)
+    except SnapshotNotFound as exc: raise HTTPException(404, str(exc)) from exc
     except ValueError as exc: raise HTTPException(422, str(exc)) from exc
-    tracer.emit(s, 'experiment.completed', 'context-ablation', result)
-    return result
 
 @app.get('/api/sessions/{sid}')
 def session(sid: str): return snapshot(get_session(sid))

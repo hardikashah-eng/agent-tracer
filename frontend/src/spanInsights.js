@@ -2,7 +2,9 @@ const numeric=(...values)=>values.find(v=>typeof v==='number'&&Number.isFinite(v
 export function usageDetails(payload={}) {
  const t=payload.tokens??payload.usage??{};
  const input=numeric(t.input,t.input_tokens,t.prompt_tokens), output=numeric(t.output,t.output_tokens,t.completion_tokens);
- return {input,output,total:numeric(t.total_tokens,input!==null&&output!==null?input+output:null),cached:numeric(t.cached_tokens,t.input_tokens_details?.cached_tokens,t.prompt_tokens_details?.cached_tokens),reasoning:numeric(t.reasoning_tokens,t.output_tokens_details?.reasoning_tokens,t.completion_tokens_details?.reasoning_tokens),cost:numeric(payload.cost_usd)};
+ // Same aliases as backend/usage.py call_usage: a bare number is a total; total, cached, cached_input,
+ // cache_read_input_tokens and reasoning are accepted after the original names, which keep precedence.
+ return {input,output,total:numeric(typeof t==='number'?t:null,t.total_tokens,t.total,input!==null&&output!==null?input+output:null),cached:numeric(t.cached_tokens,t.input_tokens_details?.cached_tokens,t.prompt_tokens_details?.cached_tokens,t.cached,t.cached_input,t.cache_read_input_tokens),reasoning:numeric(t.reasoning_tokens,t.output_tokens_details?.reasoning_tokens,t.completion_tokens_details?.reasoning_tokens,t.reasoning),cost:numeric(payload.cost_usd)};
 }
 export function spanInsights(span,events) {
  const start=span.event, end=span.finish;

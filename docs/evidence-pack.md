@@ -63,8 +63,9 @@ accepts the same packs.
    - A file with `change_type: renamed` names its `previous_path`; a path is listed once.
    - `integrity.content_sha256`, when present, matches the pack's content.
 
-The JSON is parsed strictly: duplicate keys, `NaN` and `Infinity` are refused, because they make
-a record ambiguous.
+The JSON is parsed strictly: duplicate keys, `NaN`, `Infinity` and numbers too large for a
+64-bit float (such as `1e999`, which would read as Infinity) are refused, because they make a
+record ambiguous and cannot be canonicalized for `integrity.content_sha256`.
 
 ## Structure
 

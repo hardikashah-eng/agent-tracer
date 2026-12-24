@@ -85,19 +85,21 @@ def run_rules(facts: Facts, manifest: dict, baseline=None) -> list[dict]:
     # 2. Verification after the agent's last edit --------------------------
     after = [v for v in facts.verifications if v.seq > last_edit]
     for vtype in req['required_verification']:
+        label = vtype.replace('_', ' ')
+        label = label[:1].upper() + label[1:]  # upper-case only the first letter: keep acronyms such as MISRA or HIL
         latest = next((v for v in reversed(after) if v.type == vtype), None)
         earlier = [v for v in facts.verifications if v.type == vtype and v.seq <= last_edit]
         if latest is None:
             stale = bool(earlier)
             findings.append(_finding(
-                'VERIF-001', f'{vtype.replace("_", " ").capitalize()} {"is stale" if stale else "missing"}', 'blocker', 'verify',
+                'VERIF-001', f'{label} {"is stale" if stale else "missing"}', 'blocker', 'verify',
                 (f'The last {vtype} run (event {earlier[-1].seq}) happened before the agent\'s last edit (event {last_edit}).'
                  if stale else f'No {vtype} run was captured; ASIL {session_asil} requires it.'),
                 [last_edit] + [v.seq for v in earlier[-1:]], [],
                 f'Run {vtype} after the final edit and report it as a verification.result event.'))
         elif not latest.passed:
             findings.append(_finding(
-                'VERIF-001', f'{vtype.replace("_", " ").capitalize()} failing', 'blocker', 'verify',
+                'VERIF-001', f'{label} failing', 'blocker', 'verify',
                 f'The latest {vtype} run after the last edit failed (tool {latest.tool}).',
                 [latest.seq], [], 'Fix the code and rerun; the change cannot pass with failing verification.'))
     thresholds = req.get('coverage') or {}

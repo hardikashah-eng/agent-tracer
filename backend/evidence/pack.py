@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import re
 from datetime import datetime
 from pathlib import Path
@@ -62,10 +63,20 @@ def _no_constants(name):
     raise PackError(f'{name} is not valid JSON')
 
 
+def _finite_float(text):
+    # json.loads reads a number too large for a double, such as 1e999, as inf without calling
+    # parse_constant; it would then pass validation but could never be canonicalized or sealed.
+    value = float(text)
+    if not math.isfinite(value):
+        raise PackError(f'{text} is out of range for a JSON number (it would read as Infinity)')
+    return value
+
+
 def parse_pack(text: str) -> dict:
-    """Strict JSON parse: no duplicate keys, no NaN or Infinity, a top-level object."""
+    """Strict JSON parse: no duplicate keys, no NaN, Infinity or out-of-range number, a top-level object."""
     try:
-        data = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants)
+        data = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constants,
+                          parse_float=_finite_float)
     except json.JSONDecodeError as exc:
         raise PackError(f'not valid JSON: {exc}') from exc
     if not isinstance(data, dict):

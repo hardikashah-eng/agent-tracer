@@ -25,7 +25,12 @@ from pathlib import Path
 from . import core
 from .config import HilError, State, load_project
 
-PUSH = re.compile(r'(\bgit\s+push\b|\bgh\s+pr\s+(?:create|merge|ready)\b|\bgh\s+api\b[^\n]*\bpulls\b)')
+# Git's own options may stand between `git` and `push` (`git -C repo push`, `git -c k=v push`,
+# `git --git-dir=... push`, `git --no-pager push`); the gate must see through them.
+_ARG = r'''(?:"[^"]*"|'[^']*'|[^\s"';&|])+'''
+_GIT_OPTION = (rf'(?:-[Cc]\s+{_ARG}|--(?:git-dir|work-tree|namespace|super-prefix|config-env|attr-source)(?:=|\s+){_ARG}'
+               rf'|--[a-z][a-z-]*(?:={_ARG})?|-[pP])')
+PUSH = re.compile(rf'(\bgit(?:\s+{_GIT_OPTION})*\s+push\b|\bgh\s+pr\s+(?:create|merge|ready)\b|\bgh\s+api\b[^\n]*\bpulls\b)')
 
 
 def _wants_push(event: dict) -> bool:

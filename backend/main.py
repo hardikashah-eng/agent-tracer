@@ -37,6 +37,7 @@ from typing import Any
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 import json
+import math
 
 
 def load_catalog():
@@ -268,8 +269,21 @@ def advisor_ledger():
     report = analyze_sessions([_advisor_body(s) for s in _chosen_sessions(None)], load_catalog(), plans=0)
     return evaluate_ledger(ledger_store.list(), report)
 
+def finite_applied_at(value):
+    """Refuse a non-finite applied_at before it is stored.
+
+    JSON bodies are parsed with json.loads, which accepts NaN, Infinity and 1e999 (read as inf).
+    A stored non-finite value makes every ledger and advisor response a 500. The check lives
+    here rather than in LedgerRequest because a model error echoes the input, and FastAPI's 422
+    body cannot carry NaN either, so it would be a 500 too.
+    """
+    if value is not None and not math.isfinite(value):
+        raise HTTPException(422, 'applied_at must be a finite number of Unix seconds')
+    return value
+
 @app.post('/api/advisor/ledger')
 def advisor_ledger_add(req: LedgerRequest):
+    finite_applied_at(req.applied_at)
     report = analyze_sessions([_advisor_body(s) for s in _chosen_sessions(None)], load_catalog(), plans=0)
     try:
         entry = make_entry(report, req.recommendation_id, applied_at=req.applied_at, scope=req.scope,

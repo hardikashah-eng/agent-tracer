@@ -164,6 +164,21 @@ def _short(value, width):
     return text if len(text) <= width else text[:width - 1] + '…'
 
 
+def _count_line(report: dict, verb: str, statuses: bool = True) -> str:
+    """Footer for the table and Markdown: how many rows are listed, how many matched, how many exist.
+
+    When ``limit`` cut the list, the rows listed are fewer than the matches, so the count says so
+    rather than calling every match shown.
+    """
+    by_status = ', '.join(f'{k} {v}' for k, v in report['by_status'].items())
+    status_note = f' ({by_status})' if by_status and statuses else ''
+    listed, matched, total = len(report['sessions']), report['matched'], report['total']
+    if listed >= matched:
+        return f'{matched} of {total} sessions{verb}{status_note}.'
+    return (f'{listed} of {matched} matching sessions{verb}; {total} in total{status_note}. '
+            'Raise --limit to see more.')
+
+
 def to_table(report: dict, now=None) -> str:
     header = f"{'SESSION':<10} {'STATUS':<11} {'AGE':>7} {'TIME':>8} {'LLM':>4} {'TOOL':>4} {'ERR':>3} {'TOKENS':>9}  SUMMARY"
     lines = [header]
@@ -176,8 +191,7 @@ def to_table(report: dict, now=None) -> str:
             detail = f"{r['first_error']['name']}: {r['first_error']['message']}" + (f' | {detail}' if detail else '')
         lines.append(f"{_short(r['id'], 10):<10} {r['status']:<11} {age:>7} {format_duration(r['duration_s']):>8} "
                      f"{r['llm_calls']:>4} {r['tool_calls']:>4} {r['errors']:>3} {tokens:>9}  {_short(detail, 70)}")
-    by_status = ', '.join(f'{k} {v}' for k, v in report['by_status'].items())
-    lines.append(f"{report['matched']} of {report['total']} sessions shown{(' (' + by_status + ')') if by_status else ''}.")
+    lines.append(_count_line(report, ' shown'))
     return '\n'.join(lines) + '\n'
 
 
@@ -187,7 +201,7 @@ def to_markdown(report: dict) -> str:
         lines.append(f"| `{r['id']}` | {r['status']} | {format_duration(r['duration_s'])} | {r['llm_calls']} | "
                      f"{r['tool_calls']} | {r['errors']} | {r['headline'].replace('|', '/')} |")
     lines.append('')
-    lines.append(f"{report['matched']} of {report['total']} sessions.")
+    lines.append(_count_line(report, '', statuses=False))
     return '\n'.join(lines) + '\n'
 
 

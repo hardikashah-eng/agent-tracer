@@ -14,6 +14,9 @@ a91be0c3d… completed       38m    12.3s    4    6   0     8,412  Refactor pars
 2 of 2 sessions shown (completed 1, failed 1).
 ```
 
+When `--limit` (default 20) cuts the list, the last line says so:
+`20 of 143 matching sessions shown; 143 in total (...). Raise --limit to see more.`
+
 API: `GET /api/overview?status=failed&status=interrupted&q=login&errors=true&since=<epoch s>&limit=50`.
 
 Each row has the session's status, goal (from `agent.start` `goal` or `task`),

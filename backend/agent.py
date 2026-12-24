@@ -26,7 +26,9 @@ async def example_agent(s: Session, task: str):
             else: result = {'passed': 3, 'failed': 0}
             tracer.emit(s, 'tool.after', tool, {'result': result, 'state': s.state})
             messages.append({'id':f'tool-{i}','role':'tool','source':tool,'content':{'name':tool,'result':result}})
-            snapshot_context(tracer, s, f'reasoner-{i+1}', messages, s.state, provenance=tool)
+            # Each message names its own source (the tool message above); a snapshot-wide
+            # provenance would also stamp the system prompt, task and assistant turns with this tool.
+            snapshot_context(tracer, s, f'reasoner-{i+1}', messages, s.state)
             await tracer.checkpoint(s, 'llm.before', 'reasoner', {'tool_result': result})
             await asyncio.sleep(.35)
             tracer.emit(s, 'llm.after', 'reasoner', {'decision': 'continue' if i < 2 else 'finish', 'tokens': {'input': 110 + i * 20, 'output': 34}})

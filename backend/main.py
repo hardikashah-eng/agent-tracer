@@ -8,6 +8,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from .validation_errors import json_safe
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
@@ -39,7 +40,6 @@ from typing import Any
 from fastapi import Query
 from fastapi.responses import JSONResponse, Response
 import json
-from .validation_errors import json_safe
 
 
 def load_catalog():

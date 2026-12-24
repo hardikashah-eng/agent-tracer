@@ -23,6 +23,7 @@ from .otlp_export import session_to_otlp
 from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
+from .breakpoints import breakpoint_refusal
 from .overview import overview as session_overview
 from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
@@ -376,7 +377,9 @@ def session(sid: str): return snapshot(get_session(sid))
 
 @app.post('/api/sessions/{sid}/breakpoints')
 async def add_breakpoint(sid: str, bp: Breakpoint):
-    s = get_session(sid); s.breakpoints.append(bp.model_dump()); tracer.persist(s); return snapshot(s)
+    s = get_session(sid)
+    if refusal := breakpoint_refusal(s): raise HTTPException(409, refusal)
+    s.breakpoints.append(bp.model_dump()); tracer.persist(s); return snapshot(s)
 
 @app.delete('/api/sessions/{sid}/breakpoints/{index}')
 async def remove_breakpoint(sid: str, index: int):

@@ -302,6 +302,7 @@ this test suite.
 | Pause/step has no effect on an external agent | External integration is telemetry-only; use cooperative in-process checkpoints for controls. |
 | No diagnosis findings | Emit explicit failure fields, arguments, and context/provenance; absence of findings does not mean no failure occurred. |
 | Sessions disappeared | Check AGENT_TRACER_DB and working directory; traces persist, but unfinished runs become interrupted. |
+| Adding a breakpoint answers 409 | Breakpoints fire only while a cooperative in-process run is live; restored traces, external (telemetry-only) sessions and finished runs refuse them. Start a new run. |
 | Port already in use | Stop the existing process. If changing backend ports, update Vite proxy targets and client URLs. |
 
 ## Operating limits

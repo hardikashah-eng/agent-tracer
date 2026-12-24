@@ -2,9 +2,10 @@
 
     python -m examples.advisor_demo
 
-Writes examples/advisor/sessions/*.json, examples/advisor/catalog.json and
-docs/samples/advisor-report.html. All data is synthetic and deterministic; the
-patterns (paginated third-party MCP, retry loop, re-fetches, unused schemas)
+Writes examples/advisor/sessions/*.json, examples/advisor/catalog.json,
+examples/advisor/ledger.json and docs/samples/advisor-report.{html,md}. All data
+is synthetic and deterministic (timestamps included), so a rerun leaves these
+committed files unchanged; the patterns (paginated third-party MCP, retry loop, re-fetches, unused schemas)
 mirror what the advisor is designed to surface.
 """
 from __future__ import annotations
@@ -167,6 +168,8 @@ def main():
     entry = make_entry(report, 'failure_loop:get_issue', applied_at=applied_at, scope={'agent': 'pr-review'},
                        note='Retry guard: block identical failing calls; surface error with required cloudId.')
     entry['id'] = 'demo-ledger-1'
+    # make_entry stamps wall-clock time; keep the committed ledger.json stable across reruns.
+    entry['recorded_at'] = applied_at
     # 3) Four later production sessions run with the retry guard.
     sessions += [make_session(n, rng, mode='retry_guard') for n in range(7, 11)]
     # 4) A paired trial verifies the top recommendation (code mode for Bitbucket) on five tasks.

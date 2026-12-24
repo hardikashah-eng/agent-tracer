@@ -206,6 +206,10 @@ patterns or profile data the predictor is missing.
 }
 ```
 
+Task `paths`, `protected_paths` and `full_suite_paths` are normalised like edit
+paths before matching, so `./src/brake`, `/src/brake` and `src\brake` all mean
+`src/brake`. A pattern without a wildcard also matches everything under it.
+
 The baseline profile is the last measurement of main on the target:
 
 ```json

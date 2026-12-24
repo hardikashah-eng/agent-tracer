@@ -85,7 +85,9 @@ def digest(obj) -> str | None:
 
 def matches(path: str, patterns) -> bool:
     path = normalize_path(path)
-    return any(fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(path, p.rstrip('/') + '/*') for p in patterns or [])
+    # Patterns are normalised like edit paths, so "./src/brake", "/src/brake" and "src\brake" mean "src/brake".
+    return any(fnmatch.fnmatchcase(path, p) or fnmatch.fnmatchcase(path, p.rstrip('/') + '/*')
+               for p in (normalize_path(p) for p in patterns or []) if p)
 
 
 def tasks_for(path: str, manifest: dict) -> list[dict]:

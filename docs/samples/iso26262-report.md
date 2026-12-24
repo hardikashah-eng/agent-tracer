@@ -15,7 +15,7 @@
 
 - Components: brake_ctrl
 - Requirements: SWR-142 (Approved, ASIL B)
-- Edits: 2 (1 test files); verification runs: 2; reviews: 1
+- Edits: 2 to 2 file(s) (1 test file(s)); verification runs: 2; reviews: 1
 - Agent: model qwen3-coder-480b, harness claude-code 2.1.4
 
 No findings.
@@ -28,7 +28,7 @@ Evidence: trace `c43298c3365f2913`, manifest `aeca4b643a25cd1e`, requirements `2
 
 - Components: brake_ctrl
 - Requirements: SWR-151 (Approved, ASIL B)
-- Edits: 2 (1 test files); verification runs: 3; reviews: 0
+- Edits: 2 to 2 file(s) (1 test file(s)); verification runs: 3; reviews: 0
 - Agent: model qwen3-coder-480b, harness claude-code 2.1.4
 
 | Severity | Rule | Finding | Files | Events |
@@ -73,7 +73,7 @@ Evidence: trace `959843de8f580936`, manifest `aeca4b643a25cd1e`, requirements `2
 
 - Components: steering_ctrl
 - Requirements: TSR-88 (Approved, ASIL D)
-- Edits: 2 (1 test files); verification runs: 2; reviews: 0
+- Edits: 2 to 2 file(s) (1 test file(s)); verification runs: 2; reviews: 0
 - Agent: model qwen3-coder-480b, harness claude-code 2.1.4
 
 | Severity | Rule | Finding | Files | Events |
@@ -90,7 +90,7 @@ Evidence: trace `6b6b9b272d75e39d`, manifest `aeca4b643a25cd1e`, requirements `2
 
 - Components: none (default ASIL)
 - Requirements: none recorded
-- Edits: 1 (0 test files); verification runs: 0; reviews: 0
+- Edits: 1 to 1 file(s) (0 test file(s)); verification runs: 0; reviews: 0
 - Agent: model qwen3-coder-480b, harness unknown
 
 | Severity | Rule | Finding | Files | Events |
@@ -110,7 +110,7 @@ Evidence: trace `b79fd42898462df4`, manifest `aeca4b643a25cd1e`, requirements `2
 
 - Components: brake_ctrl
 - Requirements: SWR-999 (unknown)
-- Edits: 1 (0 test files); verification runs: 2; reviews: 1
+- Edits: 1 to 1 file(s) (0 test file(s)); verification runs: 2; reviews: 1
 - Agent: model qwen3-coder-480b, harness claude-code 2.1.4
 
 | Severity | Rule | Finding | Files | Events |
@@ -131,7 +131,7 @@ Evidence: trace `2a35e361abd075d0`, manifest `aeca4b643a25cd1e`, requirements `2
 
 - Components: none (default ASIL)
 - Requirements: TSR-90 (Approved, ASIL C)
-- Edits: 1 (0 test files); verification runs: 1; reviews: 0
+- Edits: 1 to 1 file(s) (0 test file(s)); verification runs: 1; reviews: 0
 - Agent: model qwen3-coder-480b, harness claude-code 2.1.4
 
 | Severity | Rule | Finding | Files | Events |

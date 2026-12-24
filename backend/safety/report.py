@@ -168,7 +168,8 @@ def to_markdown(result: dict) -> str:
         lines += [f"## Session {r['session_id']} — {r['verdict'].upper()} (ASIL {r['asil']})", '',
                   f"- Components: {', '.join(r['components']) or 'none (default ASIL)'}",
                   f"- Requirements: {_req_line(r)}",
-                  f"- Edits: {len(r['edits'])} ({sum(1 for e in r['edits'] if e['is_test'])} test files); "
+                  f"- Edits: {len(r['edits'])} to {len({e['path'] for e in r['edits']})} file(s) "
+                  f"({len({e['path'] for e in r['edits'] if e['is_test']})} test file(s)); "
                   f"verification runs: {len(r['verifications'])}; reviews: {len(r['reviews'])}",
                   f"- Agent: model {r['configuration']['model'] or 'unknown'}, harness {r['configuration']['harness'] or 'unknown'}", '']
         if r['findings']:

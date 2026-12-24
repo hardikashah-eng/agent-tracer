@@ -252,7 +252,7 @@ When tagged sessions are part of the analysed set, the plan's `result` is filled
 **Mark applied** (or `POST /api/advisor/ledger`, or `--apply` in the CLI) records:
 
 - the recommendation and its expected savings
-- when the change took effect (`applied_at`)
+- when the change took effect (`applied_at`, Unix seconds; defaults to now, and `NaN` or infinite values are rejected with 422)
 - an optional **scope**: session metadata filters such as `agent=pr-review`
 - a note
 - a **baseline snapshot** built from in-scope sessions that started before `applied_at`: the recommendation's measured waste, how often the finding appeared, input tokens, turns, failures, latency and success rate

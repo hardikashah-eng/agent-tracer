@@ -258,7 +258,9 @@ def advisor_evaluate(req: PlanEvaluation):
 
 class LedgerRequest(BaseModel):
     recommendation_id: str
-    applied_at: float | None = None
+    # Finite only: JSON bodies are parsed with json.loads, which accepts NaN, Infinity and 1e999.
+    # A non-finite applied_at would be stored, then make every ledger and advisor response a 500.
+    applied_at: float | None = Field(default=None, allow_inf_nan=False)
     scope: dict[str, str] = Field(default_factory=dict)
     note: str = Field(default='', max_length=2000)
     plan_id: str | None = None

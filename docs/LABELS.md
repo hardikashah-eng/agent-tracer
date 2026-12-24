@@ -6,6 +6,8 @@ the same SQLite file and never change the recorded events.
 
 In the UI, click a call in the flame chart and open the **Labels** tab: **Mark
 correct**, **Mark wrong**, or any name and value with an optional comment.
+A bar whose start event has no call ID (the agent run bar, for example) is
+labelled as that start event (`seq`), and its tab lists those labels.
 
 API:
 

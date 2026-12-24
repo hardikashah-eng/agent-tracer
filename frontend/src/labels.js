@@ -16,9 +16,31 @@ export function labelRequest(name, text, comment, callId) {
   if (!NAME_PATTERN.test(cleanName)) return {error: 'Name: letters, digits, _ . : or -, up to 64 characters.'};
   const parsed = parseLabelValue(text);
   if (parsed.error) return parsed;
-  const body = {name: cleanName, value: parsed.value, call_id: callId};
+  const body = {name: cleanName, value: parsed.value, ...labelTarget(callId)};
   if (comment && comment.trim()) body.comment = comment.trim();
   return {body};
+}
+
+// buildSpans (flame.js) names a span whose start event has no call ID `event-<seq>`. The server knows
+// no call by that name, so such a span is labelled, and its labels found, by its start event's seq.
+const SYNTHETIC_SPAN_ID = /^event-([1-9][0-9]*)$/;
+
+export function labelTarget(spanId) {
+  const match = SYNTHETIC_SPAN_ID.exec(String(spanId ?? ''));
+  return match ? {seq: Number(match[1])} : {call_id: spanId};
+}
+
+// Query string for GET .../labels: by call when the span has a call ID, else the whole session (filter with labelsFor).
+export function labelsQuery(spanId) {
+  const target = labelTarget(spanId);
+  return 'seq' in target ? '' : `?call_id=${encodeURIComponent(target.call_id)}`;
+}
+
+export function labelsFor(labels, spanId) {
+  const target = labelTarget(spanId);
+  return (Array.isArray(labels) ? labels : []).filter(l => 'seq' in target
+    ? l?.target?.type === 'event' && l.target.seq === target.seq
+    : l?.target?.call_id === target.call_id);
 }
 
 export function labelText(label) {

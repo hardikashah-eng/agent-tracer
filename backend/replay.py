@@ -24,6 +24,10 @@ def records(events):
                 raise ValueError('Unmatched tool response; supply explicit call IDs for concurrent tools')
             output.append(dict(call_id=cid, name=e['name'], arguments=start['payload']['arguments'],
                                response=e['payload'], error=e['kind']=='tool.error', source_seqs=[start['seq'], e['seq']]))
+    # A workflow asks for tools in request order, so replay must serve them in that
+    # order: with overlapping calls (A starts, B starts, B ends, A ends) completion
+    # order would expect B first and block a workflow that correctly calls A first.
+    output.sort(key=lambda c: c['source_seqs'][0])
     if before:
         raise ValueError('Incomplete tool calls cannot be replayed')
     if not output:

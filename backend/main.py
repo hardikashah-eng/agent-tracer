@@ -10,7 +10,6 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
 from .tracer import tracer
-from .breakpoints import breakpoint_refusal
 from .ui_assets import find_ui_dir
 from .diagnosis import diagnose
 import copy
@@ -24,6 +23,7 @@ from .otlp_export import session_to_otlp
 from .replay import export_fixture, export_safe_fixture, evaluate, intervention
 from .infrastructure import correlate, experiment_plan
 from .trials import summarize
+from .breakpoints import breakpoint_refusal
 from .overview import overview as session_overview
 from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status

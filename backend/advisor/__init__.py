@@ -49,7 +49,11 @@ def _tool_scorecard(traces, findings, catalog, n):
     flags = defaultdict(set)
     for f in findings:
         if f['tool']:
-            flags[f['tool']].add(f['detector'])
+            # Server-level findings (chatty_tool, dead_schema, protocol_overhead) name the server in 'tool'
+            # and list the affected tools in metrics; flag those tools, not just the server label.
+            listed = (f.get('metrics') or {}).get('tools')
+            for name in (listed if isinstance(listed, list) and listed else [f['tool']]):
+                flags[name].add(f['detector'])
     out = []
     for name, r in rows.items():
         entry = (catalog.get('tools') or {}).get(name, {})

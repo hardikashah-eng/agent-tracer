@@ -11,6 +11,7 @@ import argparse
 import os
 import runpy
 import sys
+import urllib.error
 
 from . import TelemetrySink, autoinstrument
 
@@ -52,6 +53,8 @@ def main(argv=None, *, client_factory=None, run_path=runpy.run_path, run_module=
     label = args.module or os.path.basename(args.target)
     try:
         client.connect({'source': 'autoinstrument', 'entrypoint': label})
+    except urllib.error.HTTPError as exc:  # an OSError too, but the server did answer
+        raise SystemExit(_rejected_message(args.url, exc)) from exc
     except OSError as exc:
         raise SystemExit(f'agent-tracer: cannot reach the server at {args.url} ({exc}); start it with `agent-tracer serve` '
                          'or uvicorn, with the same AGENT_TRACER_INGEST_TOKEN') from exc
@@ -75,6 +78,15 @@ def main(argv=None, *, client_factory=None, run_path=runpy.run_path, run_module=
         raise
     sink.emit('agent.completed', label, {'exit_code': 0}, None)
     return 0
+
+
+def _rejected_message(url, exc):
+    """The server is up but refused the session: say why instead of telling the user to start it."""
+    if exc.code in (401, 403):
+        return (f'agent-tracer: the server at {url} rejected the ingest token (HTTP {exc.code}); start the server '
+                'and this run with the same AGENT_TRACER_INGEST_TOKEN')
+    return (f'agent-tracer: the server at {url} answered HTTP {exc.code} {exc.reason} when opening a session; '
+            'check that --url / AGENT_TRACER_URL points at the agent-tracer server')
 
 
 if __name__ == '__main__':

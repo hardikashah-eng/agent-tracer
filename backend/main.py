@@ -28,6 +28,7 @@ from .advisor import analyze_sessions
 from .advisor.judge import judge_from_env, judge_status
 from .advisor.ledger import SQLiteLedger, evaluate_ledger, make_entry
 from .advisor.verify import evaluate_plan
+from .plan_input import plan_problems
 from .safety import check_session, load_baseline, load_manifest, preflight
 from .perf import check_session as check_perf, load_perf_manifest, load_profile
 from .perf.plan import score_diff
@@ -250,9 +251,10 @@ class PlanEvaluation(BaseModel):
 @app.post('/api/advisor/verification/evaluate')
 def advisor_evaluate(req: PlanEvaluation):
     plan = req.plan
-    if not isinstance(plan.get('experiment_id'), str) or not isinstance(plan.get('primary_metric'), dict) \
-            or not isinstance(plan.get('design'), dict):
-        raise HTTPException(422, 'Supply a plan produced by /api/advisor/verification')
+    problems = plan_problems(plan)  # field names only: the plan itself is never echoed
+    if problems:
+        raise HTTPException(422, 'Supply a plan produced by /api/advisor/verification '
+                                 f'(missing or invalid: {", ".join(problems)})')
     report = analyze_sessions([_advisor_body(s) for s in _chosen_sessions(None)], load_catalog(), plans=0)
     return evaluate_plan(plan, report['session_metrics'])
 

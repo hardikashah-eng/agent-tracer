@@ -37,3 +37,36 @@ def test_demo_writes_only_under_its_root(tmp_path, monkeypatch, capsys):
     written = {p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob('*') if p.is_file()}
     assert 'examples/advisor/ledger.json' in written
     assert 'docs/samples/advisor-report.html' in written
+
+
+def test_demo_artifact_hashes_match_across_clean_processes(tmp_path):
+    """Check every synthetic artifact, including both report formats, across hash seeds."""
+    import hashlib
+    import os
+    import subprocess
+    import sys
+
+    def receipt(root, seed):
+        script = (
+            "from pathlib import Path; import examples.advisor_demo as demo; "
+            "import sys; demo.ROOT = Path(sys.argv[1]); "
+            "demo.OUT = demo.ROOT / 'examples' / 'advisor'; demo.main()"
+        )
+        subprocess.run(
+            [sys.executable, "-c", script, str(root)],
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            check=True, capture_output=True, timeout=60,
+        )
+        return {
+            p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob('*') if p.is_file()
+        }
+
+    first = receipt(tmp_path / 'first', 1)
+    second = receipt(tmp_path / 'second', 2)
+    assert {
+        'examples/advisor/ledger.json',
+        'docs/samples/advisor-report.html',
+        'docs/samples/advisor-report.md',
+    } <= first.keys()
+    assert first == second

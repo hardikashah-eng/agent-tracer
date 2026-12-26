@@ -137,3 +137,58 @@ def test_example_through_ingest_api(example, monkeypatch):
     llm = [e for e in session['events'] if e['kind'].startswith('llm.')]
     assert [e['kind'] for e in llm] == ['llm.before', 'llm.after']
     assert llm[0]['call_id'] == llm[1]['call_id']
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_example_via_http_request_boundary(example, monkeypatch, interrupt):
+    """Exercise real request encoding and ingest routes without opening a socket."""
+    import io
+    import json
+    import urllib.error
+    import urllib.request
+    from fastapi.testclient import TestClient
+    from backend.external_client import TelemetryClient
+    from backend.main import app
+
+    token = 'test-local-token'
+    monkeypatch.setenv('AGENT_TRACER_INGEST_TOKEN', token)
+    received = []
+    with TestClient(app) as api:
+        def urlopen(request, timeout):
+            assert request.full_url.startswith('http://mock-collector.test/')
+            assert request.get_method() == 'POST'
+            assert request.get_header('X-tracer-token') == token
+            payload = json.loads(request.data)
+            if interrupt and payload.get('kind') == 'llm.after':
+                raise urllib.error.URLError('synthetic interruption')
+            path = request.full_url.removeprefix('http://mock-collector.test')
+            response = api.post(path, json=payload, headers=dict(request.header_items()))
+            assert response.status_code == 200, response.text
+            received.append(payload)
+            return io.BytesIO(response.content)
+
+        monkeypatch.setattr(urllib.request, 'urlopen', urlopen)
+        client = TelemetryClient('http://mock-collector.test', token)
+        sid = client.connect()
+        if interrupt:
+            with pytest.raises(urllib.error.URLError):
+                example.emit_run(client, pause=0)
+        else:
+            example.emit_run(client, pause=0)
+        session = api.get(f'/api/sessions/{sid}').json()
+        events = session['events']
+        starts = {(e['kind'].split('.')[0], e['call_id']) for e in events
+                  if e['kind'].endswith('.before')}
+        ends = {(e['kind'].split('.')[0], e['call_id']) for e in events
+                if e['kind'].endswith(('.after', '.error'))}
+        if interrupt:
+            assert session['status'] == 'failed'
+            assert events[-1]['kind'] == 'agent.failed'
+            assert starts - ends == {('llm', 'planner-1')}
+            assert not any(e['kind'] == 'agent.completed' for e in events)
+        else:
+            assert session['status'] == 'completed'
+            assert starts == ends == {('llm', 'planner-1'), ('tool', 'pytest-1')}
+            assert events[-1]['kind'] == 'agent.completed'
+        assert events[0]['kind'] == 'agent.connected'
+        assert [e['kind'] for e in received if 'kind' in e] == [e['kind'] for e in events[1:]]

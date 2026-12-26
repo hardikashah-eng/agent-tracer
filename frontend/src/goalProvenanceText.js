@@ -6,7 +6,7 @@
 export const MAX_CELL_CHARS = 500;
 
 // A string for any telemetry value: strings as-is, numbers and booleans as text, objects and arrays as
-// compact JSON, and `fallback` for null, undefined and the empty string. Long text is cut with "…".
+// compact JSON, and `fallback` for null, undefined and the empty string. Long text is cut with an explicit truncation marker.
 export function cellText(value, fallback = 'Not captured') {
   if (value === null || value === undefined || value === '') return fallback;
   let text;
@@ -15,7 +15,8 @@ export function cellText(value, fallback = 'Not captured') {
     try { text = JSON.stringify(value); } catch { text = String(value); }
     if (text === undefined) text = String(value);
   } else text = String(value);
-  return text.length > MAX_CELL_CHARS ? text.slice(0, MAX_CELL_CHARS - 1) + '…' : text;
+  const marker = '… [truncated]';
+  return text.length > MAX_CELL_CHARS ? text.slice(0, MAX_CELL_CHARS - marker.length) + marker : text;
 }
 
 // The first 12 characters of a content hash, or `fallback`; a numeric or structured hash no longer

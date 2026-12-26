@@ -48,7 +48,9 @@ test('plain values are unchanged and missing values use the fallback',()=>{
 test('long values are cut so one huge task does not flood the panel',()=>{
   const long=cellText({messages:['x'.repeat(5000)]});
   assert.equal(long.length,MAX_CELL_CHARS);
-  assert.ok(long.endsWith('…'));
+  assert.ok(long.endsWith('… [truncated]'));
+  assert.ok(!long.includes('x'.repeat(MAX_CELL_CHARS)));
+  assert.equal(cellText(null),'Not captured');
   assert.equal(cellText('y'.repeat(MAX_CELL_CHARS)),'y'.repeat(MAX_CELL_CHARS));
 });
 

@@ -146,8 +146,15 @@ def summarize(labels: list[dict]) -> dict:
             entry['false'] = len(values) - entry['true']
         elif kinds == {'numeric'}:
             entry.update(mean=round(sum(values) / len(values), 4), min=min(values), max=max(values))
+        elif kinds == {'categorical'}:
+            entry['values'] = dict(sorted(_count(values).items(), key=lambda x: (-x[1], x[0])))
         else:
-            entry['values'] = dict(sorted(_count(str(v) for v in values).items(), key=lambda x: (-x[1], x[0])))
+            entry['type_conflict'] = True
+            entry['values_by_type'] = {kind: [
+                {'value': v, 'count': count}
+                for v, count in sorted(_count(i['value'] for i in items if i['data_type'] == kind).items(),
+                                       key=lambda x: (-x[1], str(x[0])))
+            ] for kind in sorted(kinds)}
         out[name] = entry
     return out
 

@@ -117,7 +117,7 @@ async def create(req: StartRequest):
 @app.post('/api/external/sessions')
 async def create_external(req: SessionMetadata | None = None, x_tracer_token: str | None = Header(default=None)):
     require_ingest_token(x_tracer_token)
-    s = tracer.create(req.metadata if req else {})
+    s = tracer.create(req.metadata if req else {}, external_ingest=True)
     s.status = 'running'
     tracer.emit(s, 'agent.connected', 'external-harness', {'mode': 'telemetry-only'})
     return {'id': s.id, 'mode': 'telemetry-only'}
@@ -132,6 +132,7 @@ async def ingest_event(sid: str, req: IngestRequest, x_tracer_token: str | None 
     require_ingest_token(x_tracer_token)
     s = get_session(sid)
     if s.restored: raise HTTPException(409, 'Create a new external session after restart')
+    if not s.external_ingest: raise HTTPException(409, 'Only externally created telemetry sessions accept events')
     if len(str(req.payload)) > 100000:
         raise HTTPException(413, 'Event payload too large')
     payload = dict(req.payload)

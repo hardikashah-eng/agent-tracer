@@ -46,3 +46,7 @@ duration, so the file can seed a regression set or an evaluation dataset.
 - Labels of sessions removed by retention are deleted the next time
   `GET /api/labels` runs.
 - No label schemas, annotation queues or reviewer assignment yet.
+
+Mixed label types under one name are a rubric conflict. The summary emits
+`type_conflict: true` and `values_by_type` (typed values with their counts),
+not a single pooled category or mean. Single-type summaries are unchanged.

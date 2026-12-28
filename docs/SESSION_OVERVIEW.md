@@ -27,4 +27,9 @@ tokens and reported `cost_usd`, and a one-line `headline` such as:
 `q` matches the session ID, goal, metadata, model and tool names and the first
 error message, case-insensitively. Analysis sessions (paired trials,
 interventions) are hidden. Tokens and cost are blank, not zero, when no event
-reported them.
+reported them. Each input/output token subtotal is independently observed;
+`token_coverage` gives the reported and observed call counts per field.
+`total_tokens` is null unless both fields cover all observed calls, including
+unfinished calls. The table shows input/output subtotals with coverage when
+the total is unknown. Reported zero is distinct from absence. Conflicting
+measurements for the same identified call and field are unreported.

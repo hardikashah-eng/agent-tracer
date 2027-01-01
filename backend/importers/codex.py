@@ -68,7 +68,7 @@ def parse(path):
     calls = 0
     last_total = None
     open_tools = {}          # call_id -> name
-    aborted = False
+    aborted = False          # the latest turn ended in turn_aborted; a later model call clears it
     skipped = 0
     last_ts = None
     models = []
@@ -82,9 +82,10 @@ def parse(path):
         return current
 
     def close_call(ts, usage=None):
-        nonlocal current, input_ts
+        nonlocal current, input_ts, aborted
         if current is None:
             return
+        aborted = False  # a model call finished after any earlier abort, so that turn went on
         end = ts if ts is not None else current['end']
         base = {'model': model, 'source': SOURCE}
         timeline.add(current['start'], 'llm.before', model, dict(base), call_id=current['id'])
@@ -140,8 +141,8 @@ def parse(path):
                 open_call(ts)
             close_call(ts, usage)
         elif kind == 'event_msg' and ptype == 'turn_aborted':
-            aborted = True
             close_call(None)
+            aborted = True  # after close_call, which clears the flag for calls that did finish
             timeline.add(ts, 'turn.aborted', 'user', {'reason': preview(p.get('reason'), 200)})
         elif kind == 'compacted':
             timeline.add(ts, 'context.compacted', SOURCE, {'summary_preview': preview(p.get('message'))})

@@ -10,7 +10,8 @@ python -m backend.usage sessions/*.json --prices my-prices.json    # exported se
 ```
 
 API: `GET /api/sessions/{id}/usage` (per call, per model, per tool) and
-`GET /api/usage?session_id=a&session_id=b` (all captured sessions when omitted).
+`GET /api/usage?session_id=a&session_id=b` (all captured sessions when omitted; a repeated ID
+counts once).
 
 ## Where the numbers come from
 

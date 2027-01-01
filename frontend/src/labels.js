@@ -6,7 +6,8 @@ export function parseLabelValue(text) {
   if (!raw) return {error: 'Enter a value: true/false, a number, or a short category.'};
   if (/^(true|yes|pass|good)$/i.test(raw)) return {value: true};
   if (/^(false|no|fail|bad)$/i.test(raw)) return {value: false};
-  if (/^-?\d+(\.\d+)?$/.test(raw)) return {value: Number(raw)};
+  // Plain decimals, including a leading-dot fraction such as .5 or -.25.
+  if (/^-?(\d+(\.\d+)?|\.\d+)$/.test(raw)) return {value: Number(raw)};
   if (raw.length > 200) return {error: 'Categories are at most 200 characters.'};
   return {value: raw};
 }

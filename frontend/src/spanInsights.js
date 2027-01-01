@@ -1,5 +1,7 @@
 const numeric=(...values)=>values.find(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)??null;
-export function usageDetails(payload={}) {
+export function usageDetails(raw) {
+ // A stored payload may be null (or not an object); a default parameter only covers undefined.
+ const payload=raw&&typeof raw==='object'?raw:{};
  const t=payload.tokens??payload.usage??{};
  const input=numeric(t.input,t.input_tokens,t.prompt_tokens), output=numeric(t.output,t.output_tokens,t.completion_tokens);
  return {input,output,total:numeric(t.total_tokens,input!==null&&output!==null?input+output:null),cached:numeric(t.cached_tokens,t.input_tokens_details?.cached_tokens,t.prompt_tokens_details?.cached_tokens),reasoning:numeric(t.reasoning_tokens,t.output_tokens_details?.reasoning_tokens,t.completion_tokens_details?.reasoning_tokens),cost:numeric(payload.cost_usd)};

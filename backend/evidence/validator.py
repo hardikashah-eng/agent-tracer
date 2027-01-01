@@ -10,8 +10,11 @@ Differences from a full implementation, all deliberate:
 
 - ``$ref`` resolves only local JSON pointers (``#/$defs/name``).
 - ``format: date-time`` is asserted (RFC 3339 with a ``Z`` or numeric offset), not just annotated.
-- ``pattern`` uses Python ``re.search``; schema patterns stick to ASCII classes such as ``[0-9]``
-  so they mean the same in ECMA-262.
+- ``pattern`` uses Python ``re.search`` after one translation: an unescaped ``$`` outside a character
+  class becomes ``\\Z``. In ECMA-262 (and so in JSON Schema) ``$`` matches only at the end of the
+  string, while Python's ``$`` also matches before a final newline, which would let ``"0.1\\n"`` or a
+  commit id with a trailing newline through. Schema patterns stick to ASCII classes such as ``[0-9]``
+  so the rest means the same in both dialects.
 """
 from __future__ import annotations
 
@@ -30,7 +33,7 @@ SUPPORTED_KEYWORDS = frozenset({
 SUPPORTED_FORMATS = frozenset({'date-time'})
 _TYPES = ('null', 'boolean', 'object', 'array', 'number', 'integer', 'string')
 _DATE_TIME = re.compile(
-    r'^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?([Zz]|[+-]([0-9]{2}):([0-9]{2}))$')
+    r'^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?([Zz]|[+-]([0-9]{2}):([0-9]{2}))\Z')
 
 
 class SchemaError(ValueError):
@@ -96,9 +99,45 @@ def _show(value, limit: int = 60) -> str:
     return text if len(text) <= limit else text[:limit - 1] + '…'
 
 
+def ecma_to_python(pattern: str) -> str:
+    """Rewrite each ECMA-262 end anchor ``$`` (unescaped, outside ``[...]``) as Python's ``\\Z``.
+
+    Python's ``$`` also matches just before a trailing ``\\n``; ECMA-262's does not (without the ``m``
+    flag, which JSON Schema patterns never carry).
+    """
+    out, i, in_class = [], 0, False
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == '\\':
+            out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if in_class:
+            if ch == ']':
+                in_class = False
+        elif ch == '[':
+            in_class = True
+            out.append(ch)
+            i += 1
+            if pattern[i:i + 1] == '^':
+                out.append('^')
+                i += 1
+            if pattern[i:i + 1] == ']':  # a leading ] is a literal in Python's class syntax
+                out.append(']')
+                i += 1
+            continue
+        elif ch == '$':
+            out.append('\\Z')
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return ''.join(out)
+
+
 @lru_cache(maxsize=256)
 def _regex(pattern: str):
-    return re.compile(pattern)
+    return re.compile(ecma_to_python(pattern))
 
 
 def check_schema(schema: dict) -> None:

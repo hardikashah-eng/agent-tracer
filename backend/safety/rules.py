@@ -191,8 +191,8 @@ def _test_changed_after_failure(facts: Facts, manifest: dict) -> list[dict]:
         if code_edits:
             out.append(_finding(
                 'TAMPER-001', 'Tests and code changed after a failing run', 'warning', 'verify',
-                f'After the failing run at event {failed.seq}, the agent edited {len(test_edits)} test file(s) '
-                f'and {len(code_edits)} source file(s) before tests passed.',
+                f'After the failing run at event {failed.seq}, the agent edited {len({e.path for e in test_edits})} '
+                f'test file(s) and {len({e.path for e in code_edits})} source file(s) before tests passed.',
                 [failed.seq] + [e.seq for e in window] + ([nxt.seq] if nxt else []), [e.path for e in test_edits],
                 'Review the test change: confirm expectations still match the requirement.'))
         else:
@@ -271,7 +271,7 @@ def requirement_rules(facts: Facts, manifest: dict, baseline, last_edit: int) ->
             if under:
                 out.append(_finding(
                     'REQ-003', f'Code under-classified for {rid}', _sev(item['asil'], manifest), 'asil',
-                    f'{rid} is ASIL {item["asil"]} but {len(under)} edited file(s) are mapped to a lower ASIL '
+                    f'{rid} is ASIL {item["asil"]} but {len({e.path for e in under})} edited file(s) are mapped to a lower ASIL '
                     f'({", ".join(sorted({e.path_asil for e in under}))}). ASIL {item["asil"]} checks were applied.',
                     [e.seq for e in under], [e.path for e in under],
                     'Move the code into the component that owns the requirement, or correct the manifest mapping.'))

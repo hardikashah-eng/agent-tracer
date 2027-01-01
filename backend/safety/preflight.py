@@ -23,7 +23,14 @@ def preflight(path: str, requirement_ids: list[str] | None, manifest: dict, base
         (reasons if blocking else warnings).append(message)
 
     if not ids:
-        problem(f'{info["path"]} is ASIL {asil} code; the session must cite a requirement ID before editing it.')
+        if blocking:
+            reasons.append(f'{info["path"]} is ASIL {asil} code; the session must cite a requirement ID before editing it.')
+        else:
+            # Below blocking_asil an untraced edit is allowed; the post-session check reports it as a
+            # TRACE-001 warning, so say that instead of a "must" the gate does not enforce.
+            warnings.append(f'{info["path"]} is ASIL {asil} code, below blocking_asil {manifest["blocking_asil"].upper()}: '
+                            'the edit is allowed without a requirement ID, but the session check will report it '
+                            'as untraced (TRACE-001). Cite a requirement ID to trace it.')
     if baseline is not None:
         unknown = [r for r, item in known.items() if item is None]
         if unknown:

@@ -104,6 +104,10 @@ LEVERS['tool_selection'] = {
 
 SEVERITY_WEIGHT = {'high': 3, 'medium': 2, 'low': 1}
 
+# Cross-session findings whose 'sessions' list names the sessions the problem was seen in. dead_schema's list
+# names the sessions that used the tool instead, and its cost (schemas on every turn) reaches every session.
+SESSION_SCOPED_CROSS = ('high_error_rate', 'tool_selection')
+
 
 def _levers(detector: str, tool: str | None, ownership: str) -> list[dict]:
     spec = LEVERS[detector]
@@ -133,7 +137,7 @@ def recommend(findings: list[dict], session_count: int, catalog: dict, ownership
         cross = group[0].get('session_id') is None
         if cross:
             per_session = group[0]['savings']
-            affected = len(group[0].get('sessions', [])) if detector == 'high_error_rate' else n
+            affected = len(group[0].get('sessions', [])) if detector in SESSION_SCOPED_CROSS else n
         else:
             per_session = {k: sum(f['savings'][k] for f in group) / n for k in ('tokens', 'ms', 'turns')}
             affected = len(sessions)

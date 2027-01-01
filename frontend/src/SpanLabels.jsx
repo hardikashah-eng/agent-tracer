@@ -1,13 +1,15 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import {labelRequest,labelText} from './labels.js';
+import {saveLabel,removeLabel} from './labelRequests.js';
 // Human labels on one call: quick correct/wrong verdicts or any name and value, stored beside the trace.
 export default function SpanLabels({sid,api='',callId}) {
  const [labels,setLabels]=useState([]),[name,setName]=useState('correct'),[value,setValue]=useState(''),[comment,setComment]=useState(''),[error,setError]=useState('');
  const base=`${api}/api/sessions/${encodeURIComponent(sid)}/labels`;
  const load=useCallback(()=>fetch(`${base}?call_id=${encodeURIComponent(callId)}`).then(r=>r.ok?r.json():[]).then(setLabels).catch(()=>setError('Could not load labels.')),[base,callId]);
  useEffect(()=>{if(sid&&callId)load()},[sid,callId,load]);
- const add=async(n,v,c)=>{const req=labelRequest(n,v,c,callId);if(req.error){setError(req.error);return}const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req.body)});if(!r.ok){setError((await r.json().catch(()=>({}))).detail||'Label not saved.');return}setError('');setValue('');setComment('');load()};
- const remove=async id=>{await fetch(`${base}/${encodeURIComponent(id)}`,{method:'DELETE'});load()};
+ const add=async(n,v,c)=>{const req=labelRequest(n,v,c,callId);if(req.error){setError(req.error);return}const res=await saveLabel(base,req.body);if(res.error){setError(res.error);return}setError('');setValue('');setComment('');load()};
+ // A failed delete keeps the list as it is and says why; only a confirmed delete reloads.
+ const remove=async id=>{const res=await removeLabel(base,id);if(res.error){setError(res.error);return}setError('');load()};
  if(!sid)return <p>Labels need a saved session.</p>;
  return <div className="span-labels"><p>Labels are your own judgements, stored beside the trace (the trace itself is not changed). Export them with <code>python -m backend.labels export</code>.</p>
   <div><button onClick={()=>add('correct','true',comment)}>Mark correct</button> <button onClick={()=>add('correct','false',comment)}>Mark wrong</button></div>

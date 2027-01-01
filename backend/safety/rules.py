@@ -12,7 +12,7 @@ import fnmatch
 import re
 
 from .extract import Facts
-from .manifest import asil_rank, is_blocking, max_asil, requirements_for
+from .manifest import asil_rank, is_blocking, max_asil, normalize_path, requirements_for
 
 SUPPRESSION = re.compile(
     r'(cppcheck-suppress|NOLINT|coverity\[|polyspace\s*[<:\[]|parasoft-suppress|PRQA\s+S\s*\d|LDRA_|'
@@ -69,8 +69,11 @@ def run_rules(facts: Facts, manifest: dict, baseline=None) -> list[dict]:
             [e.seq for e in untraced], [e.path for e in untraced],
             'Start the session with agent.start payload.requirements (e.g. ["SWR-142"]) or pass requirement_ids per edit.'))
     if ctx.scope:
+        # Edit paths are normalised in classify_path, so normalise the patterns the same way:
+        # otherwise a scope of './src/brake/' marks every edit under src/brake/ as out of scope.
+        scope = [normalize_path(p) for p in ctx.scope]
         outside = [e for e in edits if not any(fnmatch.fnmatchcase(e.path, p) or fnmatch.fnmatchcase(e.path, p.rstrip('/') + '/*')
-                                               for p in ctx.scope)]
+                                               for p in scope)]
         if outside:
             asil = max_asil(e.asil for e in outside)
             findings.append(_finding(
@@ -206,10 +209,16 @@ def _test_changed_after_failure(facts: Facts, manifest: dict) -> list[dict]:
 
 
 def _rerun_until_pass(facts: Facts) -> list[dict]:
+    # Compare each run with the previous run of the same verification, not with the previous run of any
+    # kind: "test fails, static analysis runs, same test passes" with no edit between is still a rerun.
     out = []
-    vs = facts.verifications
-    for prev, cur in zip(vs, vs[1:]):
-        if prev.key == cur.key and not prev.passed and cur.passed and not any(prev.seq < e.seq < cur.seq for e in facts.edits):
+    previous: dict = {}
+    for cur in facts.verifications:
+        prev = previous.get(cur.key)
+        previous[cur.key] = cur
+        if prev is None:
+            continue
+        if not prev.passed and cur.passed and not any(prev.seq < e.seq < cur.seq for e in facts.edits):
             out.append(_finding(
                 'TAMPER-004', 'Rerun until pass', 'warning', 'verify',
                 f'{cur.type} failed at event {prev.seq} and passed at event {cur.seq} with no edits in between.',

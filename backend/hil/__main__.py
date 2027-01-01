@@ -8,7 +8,7 @@
     python -m backend.hil gate               # exit 0 if the change is cleared for finishing or pushing
     python -m backend.hil suggest [--llm] [--format md] [--applied REMEDY]   # how to reduce HIL impact
 
-Add --json for machine-readable output. Exit codes are listed in backend/hil/core.py.
+Add --json for machine-readable output, before or after the command. Exit codes are listed in backend/hil/core.py.
 """
 from __future__ import annotations
 
@@ -44,6 +44,10 @@ def main(argv=None) -> int:
     sug.add_argument('--max-patches', type=int, default=2, help='Patches to request per suggestion (with --llm)')
     sug.add_argument('--applied', metavar='REMEDY', help='Record that you applied this remedy (for learning)')
     sug.add_argument('--format', choices=('text', 'md'), default='text', help='md: a PR review comment')
+    for command in sub.choices.values():  # `hil run --json` works like `hil --json run`
+        command.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                             help='Print JSON instead of a summary')
+        command.add_argument('--cwd', default=argparse.SUPPRESS, help='Project directory (default: current directory)')
     args = parser.parse_args(argv)
     try:
         project = load_project(args.cwd)

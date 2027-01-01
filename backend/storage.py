@@ -24,7 +24,10 @@ class SQLiteStore:
         rows = [(session.id, json.dumps({k: getattr(session, k) for k in fields}, allow_nan=False))
                 for session in sessions]
         with self.lock, self.db:
-            self.db.executemany('INSERT OR REPLACE INTO sessions VALUES (?, ?)', rows)
+            # Upsert in place: INSERT OR REPLACE deletes the row and gives it a new rowid, so an
+            # updated session would move after newer ones and load() would return last-write order.
+            self.db.executemany('INSERT INTO sessions (id, body) VALUES (?, ?) '
+                                'ON CONFLICT(id) DO UPDATE SET body = excluded.body', rows)
 
     def load(self):
         with self.lock:

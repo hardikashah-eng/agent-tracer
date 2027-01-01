@@ -1,6 +1,7 @@
 """Per-session outcome metrics shared by verification plans and the savings ledger."""
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 
 # Primary metric used to verify each kind of recommendation, and the direction that counts as better.
@@ -78,11 +79,38 @@ def metric_value(row: dict, name: str):
     return row.get(name)
 
 
+_MISSING = object()
+
+
+def _scope_forms(value) -> set[str]:
+    """Text forms a metadata value may be written as in a scope (CLI KEY=VALUE or the API's string map).
+
+    Metadata arrives as JSON, so a session tagged {"canary": true} must match the scope value "true"
+    (its JSON form) as well as "True" (Python's str, which older ledger entries used).
+    """
+    if isinstance(value, str):
+        return {value}
+    forms = {str(value)}
+    try:
+        forms.add(json.dumps(value, sort_keys=True))
+    except (TypeError, ValueError):
+        pass
+    return forms
+
+
 def in_scope(row: dict, scope: dict | None) -> bool:
     if not scope:
         return True
-    meta = row.get('metadata') or {}
-    return all(str(meta.get(k)) == str(v) for k, v in scope.items())
+    meta = row.get('metadata')
+    if not isinstance(meta, dict):
+        meta = {}
+    for k, v in scope.items():
+        actual = meta.get(k, _MISSING)
+        if actual is _MISSING:  # a scope pins a value; a session without the key is out of scope
+            return False
+        if not (_scope_forms(actual) & _scope_forms(v)):
+            return False
+    return True
 
 
 def mean(values):

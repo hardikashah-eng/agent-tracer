@@ -160,14 +160,19 @@ def wait(project: Project, job_id: str | None = None, *, timeout_minutes: float 
     deadline = time.time() + timeout * 60
     retries = project.config.get('retries', 2)
     notes = []
+    outage = False  # inside a run of failed status calls; one note per outage, not one per poll
     while True:
         try:
             st = runner.status(job['job_id'] if 'current' not in job else job['current'])
         except HilError as exc:
             if exc.code != 5:
                 raise
-            notes.append(str(exc))
+            if not outage and str(exc) not in notes:
+                notes.append(str(exc))
+            outage = True
             st = {'status': job['status']}
+        else:
+            outage = False
         status = st.get('status')
         if status == 'done':
             _finish(project, state, data, job, st['result'], rec)

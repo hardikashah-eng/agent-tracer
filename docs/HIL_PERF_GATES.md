@@ -85,7 +85,8 @@ API: `GET /api/sessions/{id}/perf` and `POST /api/hil/impact` with
 `AGENT_TRACER_PERF_PROFILE` and `AGENT_TRACER_PERF_CALIBRATION`.
 
 The HIL farm side is specified in [HIL_RUNNER_MCP.md](HIL_RUNNER_MCP.md). See
-the [sample report](samples/perf-report.md).
+the [sample report](samples/perf-report.md), or follow the
+[walkthrough](SAFETY_HIL_WALKTHROUGH.md) from the demo data to a HIL loop on a mock farm.
 
 ## Predicting impact
 

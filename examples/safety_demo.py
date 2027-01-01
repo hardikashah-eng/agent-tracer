@@ -1,11 +1,12 @@
 """Generate synthetic agent sessions and an ISO 26262 evidence report.
 
-    python -m examples.safety_demo
+    python -m examples.safety_demo [--out DIR]
 
 Writes examples/safety/manifest.json, examples/safety/jira-search.json (a synthetic
 Jira REST export), examples/safety/requirements.json (the baseline converted from it),
-examples/safety/sessions/*.json and docs/samples/iso26262-report.md. All data is
-synthetic and deterministic.
+examples/safety/sessions/*.json and docs/samples/iso26262-report.md. With --out DIR, everything (the report as
+DIR/iso26262-report.md) goes under DIR instead and the repository is left as it
+is; docs/SAFETY_HIL_WALKTHROUGH.md uses that. All data is synthetic and deterministic.
 
 Sessions:
   brake_clamp_reviewed      ASIL B change with explicit evidence and an independent review   -> pass
@@ -17,6 +18,7 @@ Sessions:
 """
 from __future__ import annotations
 
+import argparse
 import json
 from pathlib import Path
 
@@ -147,24 +149,28 @@ def filter_escalated():
     return s.body()
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='python -m examples.safety_demo', description=__doc__.splitlines()[0])
+    parser.add_argument('--out', help='Write the inputs and the report under this directory instead of the repository')
+    args = parser.parse_args(argv)
+    out = Path(args.out) if args.out else OUT
+    report = out / 'iso26262-report.md' if args.out else ROOT / 'docs' / 'samples' / 'iso26262-report.md'
     sessions = [brake_clamp_reviewed(), brake_test_tampering(), steering_limit_awaiting(), tooling_script(),
                 brake_unknown_requirement(), filter_escalated()]
-    (OUT / 'sessions').mkdir(parents=True, exist_ok=True)
-    (OUT / 'manifest.json').write_text(json.dumps(MANIFEST, indent=2) + '\n', encoding='utf-8')
-    (OUT / 'jira-search.json').write_text(json.dumps(JIRA_SEARCH, indent=2) + '\n', encoding='utf-8')
+    (out / 'sessions').mkdir(parents=True, exist_ok=True)
+    (out / 'manifest.json').write_text(json.dumps(MANIFEST, indent=2) + '\n', encoding='utf-8')
+    (out / 'jira-search.json').write_text(json.dumps(JIRA_SEARCH, indent=2) + '\n', encoding='utf-8')
     baseline = from_jira(JIRA_SEARCH, ASIL_FIELD, 'customfield_10200')
-    (OUT / 'requirements.json').write_text(json.dumps(baseline, indent=2) + '\n', encoding='utf-8')
+    (out / 'requirements.json').write_text(json.dumps(baseline, indent=2) + '\n', encoding='utf-8')
     for s in sessions:
-        (OUT / 'sessions' / f"{s['id']}.json").write_text(json.dumps(s, indent=2) + '\n', encoding='utf-8')
+        (out / 'sessions' / f"{s['id']}.json").write_text(json.dumps(s, indent=2) + '\n', encoding='utf-8')
     manifest = load_manifest(MANIFEST)
     result = check_sessions(sessions, manifest, requirements=load_baseline(baseline, manifest['approved_statuses']))
-    report = ROOT / 'docs' / 'samples' / 'iso26262-report.md'
     report.write_text(to_markdown(result), encoding='utf-8')
     for r in result['sessions']:
         print(f"{r['session_id']:<26} ASIL {r['asil']:<3} {r['verdict']:<16} "
               f"blockers={r['counts']['blocker']} warnings={r['counts']['warning']}")
-    print(f'Wrote {OUT / "sessions"} and {report}')
+    print(f'Wrote {out / "sessions"} and {report}')
 
 
 if __name__ == '__main__':

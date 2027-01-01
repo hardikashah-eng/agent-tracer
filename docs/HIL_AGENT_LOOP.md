@@ -131,7 +131,8 @@ and it is excluded from the build id.
 tried before the real farm is wired up. Each impact flag on a task worsens its
 metrics by the fraction in `effects`. `infra_failures` makes the first jobs fail
 with a rig error, to exercise retries. Results look like real `hil.result`
-payloads.
+payloads. Part 2 of the [walkthrough](SAFETY_HIL_WALKTHROUGH.md) runs the
+loop and the push hook against the mock farm, step by step.
 
 ## The `hil-loop` skill
 

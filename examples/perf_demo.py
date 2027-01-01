@@ -1,9 +1,11 @@
 """Generate synthetic agent sessions with HIL results and a PERF report.
 
-    python -m examples.perf_demo
+    python -m examples.perf_demo [--out DIR]
 
 Writes examples/perf/{manifest.json,baseline-profile.json,calibration.json,sessions/*.json}
-and docs/samples/perf-report.md. All data is synthetic and deterministic.
+and docs/samples/perf-report.md. With --out DIR, everything (the report as
+DIR/perf-report.md) goes under DIR instead and the repository is left as it is;
+docs/SAFETY_HIL_WALKTHROUGH.md uses that. All data is synthetic and deterministic.
 
 Sessions:
   brake_buffer_alternatives  medium impact; agent compared 3 options, targeted HIL is clean    -> pass
@@ -14,6 +16,7 @@ Sessions:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import random
 from pathlib import Path
@@ -154,23 +157,27 @@ def brake_lut_surprise(rng):
     return s.body()
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog='python -m examples.perf_demo', description=__doc__.splitlines()[0])
+    parser.add_argument('--out', help='Write the inputs and the report under this directory instead of the repository')
+    args = parser.parse_args(argv)
+    out = Path(args.out) if args.out else OUT
+    report = out / 'perf-report.md' if args.out else ROOT / 'docs' / 'samples' / 'perf-report.md'
     rng = random.Random(26262)
     sessions = [brake_buffer_alternatives(rng), perception_copy_regression(rng), planner_budget_gaming(rng),
                 planner_rename(rng), brake_lut_surprise(rng)]
-    (OUT / 'sessions').mkdir(parents=True, exist_ok=True)
-    (OUT / 'manifest.json').write_text(json.dumps(MANIFEST, indent=2) + '\n', encoding='utf-8')
-    (OUT / 'baseline-profile.json').write_text(json.dumps(PROFILE, indent=2) + '\n', encoding='utf-8')
+    (out / 'sessions').mkdir(parents=True, exist_ok=True)
+    (out / 'manifest.json').write_text(json.dumps(MANIFEST, indent=2) + '\n', encoding='utf-8')
+    (out / 'baseline-profile.json').write_text(json.dumps(PROFILE, indent=2) + '\n', encoding='utf-8')
     for s in sessions:
-        (OUT / 'sessions' / f"{s['id']}.json").write_text(json.dumps(s, indent=2) + '\n', encoding='utf-8')
+        (out / 'sessions' / f"{s['id']}.json").write_text(json.dumps(s, indent=2) + '\n', encoding='utf-8')
     result = check_sessions(sessions, load_perf_manifest(MANIFEST), profile=PROFILE)
-    (OUT / 'calibration.json').write_text(json.dumps(result['calibration'], indent=2) + '\n', encoding='utf-8')
-    report = ROOT / 'docs' / 'samples' / 'perf-report.md'
+    (out / 'calibration.json').write_text(json.dumps(result['calibration'], indent=2) + '\n', encoding='utf-8')
     report.write_text(to_markdown(result), encoding='utf-8')
     for r in result['sessions']:
         print(f"{r['session_id']:<28} impact {r['impact']['tier']:<6} {r['impact']['score']:.2f}  plan {r['plan']['tier']:<6} "
               f"{r['verdict']:<18} blockers={r['counts']['blocker']} warnings={r['counts']['warning']}")
-    print(f'Wrote {OUT} and {report}')
+    print(f'Wrote {out} and {report}')
 
 
 if __name__ == '__main__':

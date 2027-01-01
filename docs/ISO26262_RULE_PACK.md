@@ -86,6 +86,12 @@ under it.
 A session's ASIL is the highest ASIL among the files it edited. A test file
 inherits the ASIL of the component whose `test_paths` it matches.
 
+`paths`, `test_paths`, `test_path_patterns`, `approved_statuses` and each
+`required_verification` must be JSON lists of strings, even for one entry:
+`load_manifest` rejects a bare string and names the component and field.
+Patterns are normalised like edit paths, so `./src/brake/*`, `/src/brake/*`
+and `src\brake\*` all mean `src/brake/*`.
+
 **Defaults** (override them to match your safety plan):
 
 | ASIL | Required verification after last edit | Coverage targets | Independent review | Requirement → test link |

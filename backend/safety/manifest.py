@@ -66,6 +66,42 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _strings(value, label: str, field: str, *, patterns: bool = False) -> list[str]:
+    """``value`` as a list of strings, or a ValueError naming ``field``; path patterns are normalised.
+
+    A bare string is rejected rather than wrapped: iterating it would match one
+    character at a time, so ``"src/brake/*"`` would classify every path through
+    its ``*`` and other patterns would match nothing.
+    """
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        hint = f' (write [{json.dumps(value)}])' if isinstance(value, str) else ''
+        raise ValueError(f'{label}: {field} must be a list of strings, got {type(value).__name__}{hint}')
+    return [normalize_path(v) for v in value if v] if patterns else value
+
+
+def _validate_shape(manifest: dict, label: str) -> None:
+    """Check the list-valued fields the classifier and rules iterate, in place."""
+    comps = manifest['components']
+    if not isinstance(comps, list):
+        raise ValueError(f'{label}: components must be a list of objects, got {type(comps).__name__}')
+    for i, comp in enumerate(comps):
+        if not isinstance(comp, dict):
+            raise ValueError(f'{label}: components[{i}] must be an object, got {type(comp).__name__}')
+        where = f'components[{i}]' + (f' ({comp["name"]})' if isinstance(comp.get('name'), str) else '')
+        for key in ('paths', 'test_paths'):
+            if comp.get(key) is not None:
+                comp[key] = _strings(comp[key], label, f'{where}.{key}', patterns=True)
+    manifest['test_path_patterns'] = _strings(manifest['test_path_patterns'], label, 'test_path_patterns',
+                                              patterns=True)
+    manifest['approved_statuses'] = _strings(manifest['approved_statuses'], label, 'approved_statuses')
+    levels = manifest['asil_requirements']
+    if not isinstance(levels, dict) or not all(isinstance(v, dict) for v in levels.values()):
+        raise ValueError(f'{label}: asil_requirements must map each ASIL to an object')
+    for asil, req in levels.items():
+        if 'required_verification' in req:
+            _strings(req['required_verification'], label, f'asil_requirements.{asil}.required_verification')
+
+
 def load_manifest(source: str | Path | dict | None = None) -> dict:
     """Merge a manifest (path or dict) over the defaults and validate ASIL labels."""
     if source is None:
@@ -77,6 +113,7 @@ def load_manifest(source: str | Path | dict | None = None) -> dict:
     manifest = _merge(DEFAULT_MANIFEST, user)
     asil_rank(manifest['default_asil'])
     asil_rank(manifest['blocking_asil'])
+    _validate_shape(manifest, 'manifest' if source is None or isinstance(source, dict) else str(source))
     for comp in manifest['components']:
         if not comp.get('name') or not comp.get('paths'):
             raise ValueError('Each component needs a name and at least one path pattern')

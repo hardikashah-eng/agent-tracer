@@ -1,0 +1,196 @@
+[
+  {
+    "id": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    "status": "completed",
+    "metadata": {
+      "agent": "orchestrator",
+      "framework": "langgraph"
+    },
+    "events": [
+      {
+        "seq": 1,
+        "ts": 1766300000.0,
+        "kind": "agent.start",
+        "name": "orchestrator",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 2,
+        "ts": 1766300000.1,
+        "kind": "llm.before",
+        "name": "gpt-4o",
+        "call_id": "plan",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 3,
+        "ts": 1766300001.3,
+        "kind": "llm.after",
+        "name": "gpt-4o",
+        "call_id": "plan",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 4,
+        "ts": 1766300001.4,
+        "kind": "tool.before",
+        "name": "a2a.send_message",
+        "call_id": "send-research",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 5,
+        "ts": 1766300009.8,
+        "kind": "tool.after",
+        "name": "a2a.send_message",
+        "call_id": "send-research",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 6,
+        "ts": 1766300009.9,
+        "kind": "agent.completed",
+        "name": "orchestrator",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      }
+    ]
+  },
+  {
+    "id": "1a2b3c4d5e6f708192a3b4c5d6e7f809",
+    "status": "completed",
+    "metadata": {
+      "agent": "researcher",
+      "framework": "crewai",
+      "traceparent": "00-0f1e2d3c4b5a69788796a5b4c3d2e1f0-cbec570a0bea0bf8-01"
+    },
+    "events": [
+      {
+        "seq": 1,
+        "ts": 1766300001.6,
+        "kind": "agent.start",
+        "name": "researcher",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 2,
+        "ts": 1766300001.7,
+        "kind": "tool.before",
+        "name": "web_search",
+        "call_id": "search",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 3,
+        "ts": 1766300003.0,
+        "kind": "tool.after",
+        "name": "web_search",
+        "call_id": "search",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 4,
+        "ts": 1766300003.1,
+        "kind": "tool.before",
+        "name": "delegate_to_coder",
+        "call_id": "delegate",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 5,
+        "ts": 1766300009.5,
+        "kind": "tool.after",
+        "name": "delegate_to_coder",
+        "call_id": "delegate",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 6,
+        "ts": 1766300009.6,
+        "kind": "agent.completed",
+        "name": "researcher",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      }
+    ]
+  },
+  {
+    "id": "2b3c4d5e6f708192a3b4c5d6e7f8091a",
+    "status": "failed",
+    "metadata": {
+      "agent": "coder",
+      "framework": "crewai",
+      "traceparent": "00-0f1e2d3c4b5a69788796a5b4c3d2e1f0-3986efe3757059a5-01"
+    },
+    "events": [
+      {
+        "seq": 1,
+        "ts": 1766300003.3,
+        "kind": "agent.start",
+        "name": "coder",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 2,
+        "ts": 1766300003.4,
+        "kind": "llm.before",
+        "name": "claude-sonnet",
+        "call_id": "write",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 3,
+        "ts": 1766300006.0,
+        "kind": "llm.after",
+        "name": "claude-sonnet",
+        "call_id": "write",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 4,
+        "ts": 1766300006.1,
+        "kind": "tool.before",
+        "name": "run_tests",
+        "call_id": "tests",
+        "parent_call_id": "write",
+        "payload": {}
+      },
+      {
+        "seq": 5,
+        "ts": 1766300009.0,
+        "kind": "tool.error",
+        "name": "run_tests",
+        "call_id": "tests",
+        "parent_call_id": null,
+        "payload": {}
+      },
+      {
+        "seq": 6,
+        "ts": 1766300009.2,
+        "kind": "agent.failed",
+        "name": "coder",
+        "call_id": null,
+        "parent_call_id": null,
+        "payload": {}
+      }
+    ]
+  }
+]

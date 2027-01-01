@@ -200,6 +200,22 @@ def _default_db():
     return None
 
 
+SQLITE_HEADER = b'SQLite format 3\x00'
+
+
+def _is_sqlite_file(path) -> bool:
+    """True for a readable regular file that starts with the SQLite header; reads 16 bytes, creates nothing.
+
+    A folder, an empty file or a JSON export would otherwise reach sqlite3 and end in a traceback
+    (or, for an empty file, get a fresh schema written into it by a read-only command).
+    """
+    try:
+        with open(path, 'rb') as fh:
+            return fh.read(len(SQLITE_HEADER)) == SQLITE_HEADER
+    except OSError:  # a folder, a file we may not read, ...
+        return False
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='python -m backend.overview', description='Summaries of recent agent runs.')
     parser.add_argument('--db', help='SQLite trace store (default: AGENT_TRACER_DB or the usual locations)')
@@ -213,6 +229,8 @@ def main(argv=None) -> int:
     db = args.db or _default_db()
     if not db or not Path(db).exists():
         parser.error('no trace database: pass --db or set AGENT_TRACER_DB')
+    if not _is_sqlite_file(db):
+        parser.error(f'not a SQLite trace database file: {db}')
     from .storage import SQLiteStore
     store = SQLiteStore(db)
     try:

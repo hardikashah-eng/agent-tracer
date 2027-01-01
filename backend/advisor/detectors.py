@@ -203,15 +203,20 @@ def detect_session(trace: SessionTrace, decomposition: dict, config: AdvisorConf
     # cache_prefix_unstable / context_dominance from the token budget.
     budget = decomposition['token_budget']
     turns = budget['turns']
-    if len(turns) >= 4 and budget['reported_input_tokens']:
-        ratio = (budget['cached_input_tokens'] or 0) / budget['reported_input_tokens']
+    # Only turns whose provider reported cache reads (0 included) say anything about caching; a trace
+    # with no cache field at all is unknown, not 0% cached, so it must not produce this finding.
+    cache_known = [c for c in trace.llm_calls if c.cached_tokens is not None and c.input_tokens]
+    cache_input = sum(c.input_tokens for c in cache_known)
+    if len(turns) >= 4 and cache_input:
+        ratio = sum(c.cached_tokens for c in cache_known) / cache_input
         prefixes = [t['prefix_hash'] for t in turns if t['prefix_hash']]
         changes = sum(1 for x, y in zip(prefixes, prefixes[1:]) if x != y)
         if ratio < config.cache_low_ratio and (changes or not prefixes):
             stable = sum((t['composition']['system'] + t['composition']['tool_definitions']) for t in turns)
             out.append(_finding('cache_prefix_unstable', None, trace, [t['seq'] for t in turns], 'medium' if changes else 'low',
                                 f'Only {ratio:.0%} of input tokens were cache reads' + (f'; the system/tool prefix changed {changes} times.' if changes else '; prefix stability is not instrumented.'),
-                                {'cache_read_ratio': round(ratio, 3), 'prefix_changes': changes, 'turns': len(turns)},
+                                {'cache_read_ratio': round(ratio, 3), 'prefix_changes': changes, 'turns': len(turns),
+                                 'turns_with_cache_data': len(cache_known)},
                                 {'tokens': stable * 0.9 * 0.5}, 'efficiency'))
     if len(turns) >= config.context_min_turns:
         late = turns[len(turns) // 2:]

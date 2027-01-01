@@ -22,6 +22,7 @@ from ..safety.extract import extract
 from ..safety.manifest import load_manifest
 from .impact import PATTERN_BY_ID, functions_from_events, score_edits, tier_for
 from .manifest import load_perf_manifest, load_profile
+from .stats import format_mover_delta, mover_delta
 
 GUARDRAILS = [
     'Never raise budgets, edit scenario lists or change benchmark configs to make a change pass.',
@@ -152,7 +153,7 @@ def suggest_for_edits(edits: list, manifest: dict, profile: dict | None = None, 
     profile = load_profile(profile)
     functions_by_path = functions_by_path or {}
     base = score_edits(edits, manifest, profile, calibration, functions_by_path, static)
-    movers = {d.get('function'): d for d in profile_diff or [] if d.get('function') and (d.get('delta_pct') or 0) > 2}
+    movers = {d.get('function'): d for d in profile_diff or [] if d.get('function') and (mover_delta(d) or 0) > 2}
     suggestions = []
     for task in base['tasks']:
         seen = set()
@@ -179,7 +180,7 @@ def suggest_for_edits(edits: list, manifest: dict, profile: dict | None = None, 
                 'title': flag['title'], 'path': flag['path'], 'seq': flag['seq'], 'line': flag['line'],
                 'score_before': task['score'], 'tier_before': task['tier'], 'hotness': task['hotness'],
                 'headroom': task['headroom'], 'targeted': hit is not None,
-                'target_reason': f"HIL profile: {hit['function']} {hit['delta_pct']:+.1f}%" if hit else None,
+                'target_reason': f"HIL profile: {hit['function']} {format_mover_delta(hit)}" if hit else None,
                 'remedies': remedies})
     suggestions.sort(key=lambda s: (not s['targeted'], -(s['remedies'][0]['saving'] if s['remedies'] else 0), s['id']))
     combined = None

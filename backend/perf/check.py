@@ -19,7 +19,7 @@ from ..safety.manifest import load_manifest
 from ..safety.report import trace_digest
 from .impact import functions_from_events, hil_plan, score_edits, static_deltas, update_calibration
 from .manifest import digest, is_target, load_perf_manifest, load_profile, matches, threshold_for
-from .stats import budget_value, compare, next_step
+from .stats import budget_value, compare, format_mover_delta, mover_delta, next_step
 
 ENGINE = 'perf-rules-v1'
 SEVERITY_ORDER = {'blocker': 0, 'warning': 1, 'info': 2}
@@ -170,13 +170,15 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
         threshold = threshold_for(metric, manifest)
         result = compare(slot['baseline'], slot['candidate'], threshold, higher_is_better=higher)
         budget = budgets.get(task, {}).get(metric)
-        value = budget_value(metric, slot['candidate'])
+        value = budget_value(metric, slot['candidate'], higher_is_better=higher)
         broken = isinstance(budget, (int, float)) and value is not None and (value < budget if higher else value > budget)
         analysis.append({'task': task, 'metric': metric, **result, 'budget': budget, 'budget_value': value,
                          'budget_broken': broken})
         top = [d for r in valid for d in r['profile_diff'] if d.get('task') in (None, task)]
-        top = sorted(top, key=lambda d: -abs(d.get('delta_pct') or 0))[:3]
-        hint = ('; top movers: ' + ', '.join(f"{d.get('function')} {d.get('delta_pct'):+.1f}%" for d in top)) if top else ''
+        top = sorted(top, key=lambda d: -abs(mover_delta(d) or 0))[:3]
+        hint = ('; top movers: ' + ', '.join(f"{d.get('function')} {format_mover_delta(d)}" for d in top)) if top else ''
+        unit = '' if result.get('absolute') else '%'
+        scale = 1 if result.get('absolute') else 100
         if broken:
             regressed_tasks.setdefault(task, []).append(metric)
             findings.append(_finding('PERF-002', f'{task} {metric} over budget', 'blocker', 'hil',
@@ -185,8 +187,6 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
         if result['decision'] == 'regressed':
             regressed_tasks.setdefault(task, []).append(metric)
             lo, hi = result['ci']
-            unit = '' if result.get('absolute') else '%'
-            scale = 1 if result.get('absolute') else 100
             findings.append(_finding('PERF-002', f'{task} {metric} regressed', 'blocker', 'hil',
                                      f"{metric} is worse than main by {result['change'] * scale:.1f}{unit} "
                                      f"(95% CI {lo * scale:.1f}{unit} to {hi * scale:.1f}{unit}; threshold "
@@ -195,7 +195,7 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
         elif result['decision'] == 'inconclusive':
             step = next_step(slot['baseline'], slot['candidate'], threshold, plan['repetitions'] or 10, higher_is_better=higher)
             findings.append(_finding('PERF-002', f'{task} {metric} inconclusive', 'warning', 'hil',
-                                     f"The confidence interval straddles the {threshold:g} threshold "
+                                     f"The confidence interval straddles the {threshold * scale:g}{unit} threshold "
                                      f"({len(slot['candidate'])} candidate runs); next step: {step.replace('_', ' ')}.",
                                      slot['seqs'], [], 'Run more repetitions until the decision is clear.', task))
     if any(r['outputs_match'] is False for r in valid):

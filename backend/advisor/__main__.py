@@ -14,6 +14,30 @@ from .verify import evaluate_plan
 from .report import to_html, to_markdown
 
 
+def _is_event_list(obj) -> bool:
+    """A bare list of events: load_sessions names it 'session', which says nothing about where it came from."""
+    return isinstance(obj, list) and bool(obj) and isinstance(obj[0], dict) and 'kind' in obj[0]
+
+
+def _unique_ids(sessions: list[dict]) -> list[dict]:
+    """Every session needs its own id: per-session findings, affected-session counts and session
+    metrics are keyed by it, so two sessions sharing an id are counted as one and their waste merged."""
+    seen: dict[str, int] = {}
+    for s in sessions:
+        base = str(s['id'])
+        n = seen.get(base, 0) + 1
+        seen[base] = n
+        if n > 1:
+            candidate = f'{base}#{n}'
+            while candidate in seen:
+                n += 1
+                candidate = f'{base}#{n}'
+            seen[base] = n
+            seen[candidate] = 1
+            s['id'] = candidate
+    return sessions
+
+
 def _read_sessions(args) -> list[dict]:
     sessions = []
     for path in args.inputs:
@@ -21,8 +45,11 @@ def _read_sessions(args) -> list[dict]:
         if args.otel or (isinstance(obj, dict) and 'resourceSpans' in obj):
             sessions.extend(spans_to_sessions(obj))
         else:
-            for s in load_sessions(obj):
-                s.setdefault('id', Path(path).stem)
+            stem = Path(path).stem
+            loaded = load_sessions(obj)
+            for i, s in enumerate(loaded, 1):
+                if _is_event_list(obj) or not s.get('id'):
+                    s['id'] = stem if len(loaded) == 1 else f'{stem}-{i}'
                 sessions.append(s)
     if args.db:
         from ..storage import SQLiteStore
@@ -31,7 +58,7 @@ def _read_sessions(args) -> list[dict]:
             sessions.extend(b for b in store.load() if not (b.get('metadata') or {}).get('analysis'))
         finally:
             store.close()
-    return sessions
+    return _unique_ids(sessions)
 
 
 def main(argv=None) -> int:

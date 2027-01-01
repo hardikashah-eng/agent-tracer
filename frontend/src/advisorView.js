@@ -52,6 +52,21 @@ export function turnColumns(turns = []) {
   });
 }
 
+// Bar position as percentages of the track, kept inside it: the part before 0 (a call that started
+// before the session's recorded start) is cut off, and a bar too short to see gets MIN_BAR_PCT of
+// width, moved left when it would otherwise run past 100% (a zero-length call at the very end).
+const MIN_BAR_PCT = 0.3;
+function barBox(start, dur, span) {
+  let left = Math.min(100, Math.max(0, 100 * start / span));
+  const right = Math.min(100, Math.max(left, 100 * (start + dur) / span));
+  let width = right - left;
+  if (width < MIN_BAR_PCT) {
+    width = MIN_BAR_PCT;
+    left = Math.min(left, 100 - MIN_BAR_PCT);
+  }
+  return {left, width};
+}
+
 // Waterfall rows: offsets are percentages of the session span. Missing start times fall back to running order.
 export function waterfall(timeline = [], limit = 80) {
   let cursor = 0;
@@ -65,7 +80,7 @@ export function waterfall(timeline = [], limit = 80) {
   return {span, truncated: timeline.length > limit, rows: items.map(i => {
     const upstream = i.kind === 'tool' && finite(i.upstream_ms) ? Math.min(i.upstream_ms, i.dur) : null;
     return {key: `${i.kind}-${i.seq}`, kind: i.kind, name: i.name, ok: i.ok !== false, transport: i.transport,
-      left: 100 * i.start / span, width: Math.max(0.3, 100 * i.dur / span), duration: i.dur,
+      ...barBox(i.start, i.dur, span), duration: i.dur,
       upstreamPct: upstream === null ? null : (i.dur ? 100 * upstream / i.dur : 0),
       overheadMs: upstream === null ? null : i.dur - upstream};
   })};

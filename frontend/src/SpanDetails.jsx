@@ -2,13 +2,14 @@ import React,{useState} from 'react';
 import GoalProvenance from './GoalProvenance';
 import SpanLabels from './SpanLabels';
 import {spanInsights} from './spanInsights.js';
+import {spanStatusText} from './flame.js';
 const show=v=>v===null||v===undefined?'Not captured':v;
 const json=v=>JSON.stringify(v,null,2);
 export default function SpanDetails({span,events,onSelect,onClose,sid,api}) {
  const [tab,setTab]=useState('Overview');
  const info=spanInsights(span,events),u=info.usage;
  const tabs=['Overview','Tokens & cost','Content','Context changes','Decision evidence','Goal & provenance','Labels'];
- return <aside className="span-drawer" aria-label="Operation details"><div className="span-heading"><h4>{span.name} · {span.family}</h4><button onClick={onClose} aria-label="Close operation details">Close</button></div><p aria-live="polite">{span.open?'Awaiting completion; details update as events arrive.':span.error?'Failed operation.':'Completed operation.'} Observed duration: {(span.duration*1000).toFixed(1)} ms.</p><div className="span-tabs" role="tablist" aria-label="Operation insights">{tabs.map(t=><button key={t} id={`span-tab-${t.replaceAll(' ','-')}`} role="tab" aria-selected={t===tab} aria-controls="span-tab-panel" onClick={()=>setTab(t)}>{t}</button>)}</div><div role="tabpanel" id="span-tab-panel" aria-labelledby={`span-tab-${tab.replaceAll(' ','-')}`}>
+ return <aside className="span-drawer" aria-label="Operation details"><div className="span-heading"><h4>{span.name} · {span.family}</h4><button onClick={onClose} aria-label="Close operation details">Close</button></div><p aria-live="polite">{spanStatusText(span).long} Observed duration: {(span.duration*1000).toFixed(1)} ms.</p><div className="span-tabs" role="tablist" aria-label="Operation insights">{tabs.map(t=><button key={t} id={`span-tab-${t.replaceAll(' ','-')}`} role="tab" aria-selected={t===tab} aria-controls="span-tab-panel" onClick={()=>setTab(t)}>{t}</button>)}</div><div role="tabpanel" id="span-tab-panel" aria-labelledby={`span-tab-${tab.replaceAll(' ','-')}`}>
  {tab==='Labels'&&<SpanLabels sid={sid} api={api} callId={span.id}/>}
  {tab==='Goal & provenance'&&<GoalProvenance span={span} events={events} context={info.context} onSelect={onSelect}/>}
  {tab==='Overview'&&<><dl><dt>Call ID</dt><dd>{span.id}</dd><dt>Parent</dt><dd>{span.parent||'Not supplied'}{span.invalidParent?' (cycle detected)':''}</dd><dt>Model</dt><dd>{show(info.model)}</dd><dt>Attempt</dt><dd>{show(info.attempt)}</dd><dt>Retry of</dt><dd>{show(info.retryOf)}</dd></dl>{span.finish?.error&&<pre>{json(span.finish.error)}</pre>}<button onClick={()=>onSelect?.(span.event)}>Inspect start event #{span.event.seq}</button>{span.finish&&<button onClick={()=>onSelect?.(span.finish)}>Inspect end event #{span.finish.seq}</button>}</>}

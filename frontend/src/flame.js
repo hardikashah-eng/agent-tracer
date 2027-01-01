@@ -1,4 +1,6 @@
 import {usageDetails} from './spanInsights.js';
+const UNFINISHED=['interrupted','incomplete'];
+const CLOSING=['after','error','failed','completed','cancelled',...UNFINISHED];
 // Preserve timestamps: never infer nesting or pair ambiguous concurrent calls.
 export function buildSpans(events) {
   const sorted = events.filter(e => Number.isFinite(e.ts)).slice().sort((a,b)=>a.ts-b.ts || a.seq-b.seq);
@@ -7,12 +9,15 @@ export function buildSpans(events) {
     const [family, phase] = e.kind.split('.');
     const id = e.call_id ?? e.payload?.call_id;
     if (['before','start'].includes(phase) && ['llm','tool','agent'].includes(family)) {
-      const s = {id: id || `event-${e.seq}`, parent: e.parent_call_id ?? e.payload?.parent_call_id, family, name:e.name, start:e.ts, end, open:true, event:e};
+      const s = {id: id || `event-${e.seq}`, parent: e.parent_call_id ?? e.payload?.parent_call_id, family, name:e.name, start:e.ts, end, open:true, status:'open', event:e};
       pending.push(s); spans.push(s);
-    } else if (['after','error','failed','completed','cancelled'].includes(phase)) {
+    } else if (CLOSING.includes(phase)) {
       const candidates = pending.filter(s=>s.family===family && (id ? s.id===id : s.name===e.name));
       if (candidates.length===1) {
         const s=candidates[0]; s.end=e.ts; s.open=false; s.finish=e; s.error=['error','failed'].includes(phase); pending.splice(pending.indexOf(s),1);
+        // Importers close never-finished calls with tool/llm.incomplete and the run with agent.interrupted.
+        s.status=s.error?'failed':UNFINISHED.includes(phase)?phase:'completed';
+        s.unfinished=UNFINISHED.includes(phase);
         const metrics=usageDetails(e.payload);
         s.tokens=metrics.total;
         s.cost=metrics.cost;
@@ -39,8 +44,17 @@ export function buildSpans(events) {
   return {spans,markers,start:sorted[0]?.ts??0,end,rows:rows.length};
 }
 export function observedSummary({spans,start,end}) {
-  const calls=spans.filter(s=>s.family!=='agent'&&!s.open).sort((a,b)=>b.duration-a.duration);
+  // An interrupted or incomplete call's end is when the trace stopped, not when the call finished.
+  const calls=spans.filter(s=>s.family!=='agent'&&!s.open&&!s.unfinished).sort((a,b)=>b.duration-a.duration);
   if(!calls.length)return 'Waiting for completed LLM or tool calls.';
   const s=calls[0], errors=spans.filter(s=>s.error).length;
   return `Longest observed call: ${s.name} (${(s.duration*1000).toFixed(0)} ms${end>start ? `, ${Math.round(s.duration/(end-start)*100)}% of trace elapsed time` : ''}). ${errors} failed calls. Overlapping durations are not additive; this identifies timing, not root cause.`;
+}
+// One wording for a span's state, shared by the flame bar tooltip and the details drawer.
+export function spanStatusText(span) {
+  if (span.open) return {short:'incomplete', long:'Awaiting completion; details update as events arrive.'};
+  if (span.status==='interrupted') return {short:'interrupted', long:'Interrupted: the run ended before this operation finished.'};
+  if (span.status==='incomplete') return {short:'incomplete', long:'Did not complete: no result was captured before the trace ended.'};
+  if (span.error) return {short:'failed', long:'Failed operation.'};
+  return {short:'completed', long:'Completed operation.'};
 }

@@ -38,7 +38,16 @@ def _inputs(project: Project):
     except (OSError, ValueError) as exc:
         raise HilError(f'Cannot read perf manifest or profile: {exc}', 2) from exc
     cal_path = project.path(cfg.get('calibration'))
-    calibration = json.loads(cal_path.read_text(encoding='utf-8')) if cal_path and cal_path.exists() else None
+    calibration = None
+    if cal_path and cal_path.exists():
+        # A truncated or hand-edited ledger is an input error (2), not a HIL failure (1); an uncaught
+        # exception here also exited 1, which Claude Code treats as non-blocking, so the push gate failed open.
+        try:
+            calibration = json.loads(cal_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            raise HilError(f'Cannot read calibration ledger {cal_path}: {exc}', 2) from exc
+        if not isinstance(calibration, dict):
+            raise HilError(f'Calibration ledger {cal_path} must be a JSON object, got {type(calibration).__name__}', 2)
     return manifest, profile, calibration
 
 

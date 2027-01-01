@@ -219,6 +219,18 @@ def _turn_chart(session: dict) -> str:
             f'{session["tool_calls"]} tool calls</div><div class="tchart">{"".join(cols)}</div></div>')
 
 
+def _json_island(value) -> str:
+    """JSON for a ``<script type="application/json">`` block, readable with ``JSON.parse(el.textContent)``.
+
+    Script content is raw text: the browser does not decode character references there, so HTML
+    escaping would leave ``&quot;`` in the data. Escape only what could end the block or open a
+    comment (``<``, ``>``, ``&``) as JSON ``\\u`` escapes, which parse back to the same string.
+    ``ensure_ascii`` (the default) already escapes U+2028/U+2029 and other non-ASCII characters.
+    """
+    text = json.dumps(value, default=str)
+    return text.replace('&', '\\u0026').replace('<', '\\u003c').replace('>', '\\u003e')
+
+
 def to_html(report: dict, title='Harness Advisor report') -> str:
     s = report['summary']
     e, f = s['efficiency'], s['efficacy']
@@ -255,7 +267,7 @@ def to_html(report: dict, title='Harness Advisor report') -> str:
         f"<td>{''.join(f'<span class=flag>{html.escape(x)}</span>' for x in t['flags'])}</td></tr>" for t in report['tools'])
     turns = ''.join(_turn_chart(x) for x in report['sessions'][:8])
     limits = ''.join(f'<li>{html.escape(x)}</li>' for x in report['limitations'])
-    data = html.escape(json.dumps({'summary': s, 'recommendations': report['recommendations']}, default=str))
+    data = _json_island({'summary': s, 'recommendations': report['recommendations']})
     return f'''<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title><style>
 :root{{--bg:#fbfaf7;--fg:#1f1e1c;--mut:#6b6a65;--line:#e4e2da;--card:#fff}}

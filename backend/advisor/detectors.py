@@ -85,12 +85,16 @@ def detect_session(trace: SessionTrace, decomposition: dict, config: AdvisorConf
             groups[(c.name, c.args_key)].append(c)
     for (name, _), group in groups.items():
         if len(group) >= config.duplicate_min:
-            same = len({content_hash(c.result) for c in group if c.result is not None}) <= 1
+            # Only calls with a captured result can be compared. With fewer than two
+            # there is nothing to compare, so whether the results matched is unknown (None).
+            captured = [content_hash(c.result) for c in group if c.result is not None]
+            same = len(set(captured)) == 1 if len(captured) >= 2 else None
             wasted = group[1:]
             extra_turns = sum(1 for prev, c in zip(group, wasted) if c.llm_turn > prev.llm_turn)
             out.append(_finding('duplicate_fetch', name, trace, [c.seq for c in group], 'medium',
                                 f'{len(group)} identical successful calls to {name}' + (' returned the same result.' if same else '.'),
-                                {'calls': len(group), 'identical_results': same, 'arguments': group[0].arguments},
+                                {'calls': len(group), 'identical_results': same, 'results_compared': len(captured),
+                                 'arguments': group[0].arguments},
                                 {'tokens': sum(c.result_tokens for c in wasted) + extra_turns * turn_tokens,
                                  'ms': sum(c.duration_ms or 0 for c in wasted) + extra_turns * turn_ms,
                                  'turns': extra_turns}, 'efficiency', ownership=group[0].ownership))

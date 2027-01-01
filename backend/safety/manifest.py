@@ -12,6 +12,7 @@ import copy
 import fnmatch
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,33 @@ def asil_rank(asil: str | None) -> int:
         raise ValueError(f'Unknown ASIL {asil!r}; expected one of {", ".join(ASIL_ORDER)}') from exc
 
 
+# "ASIL B", "asil-b", "B", "QM", and ISO 26262-9 clause 5 decomposition notation "ASIL B(D)", "QM(B)".
+_ASIL_LABEL = re.compile(r'^(?:ASIL)?[\s_-]*(QM|[ABCD])\s*(?:\(\s*(?:ASIL)?[\s_-]*(QM|[ABCD])\s*\))?$')
+
+
+def parse_asil(label) -> tuple[str, str | None]:
+    """Split an ASIL label into (development level, ASIL of the decomposed parent or None).
+
+    ISO 26262-9 clause 5 writes a decomposed requirement as its own ASIL followed
+    by the parent's in brackets: "ASIL B(D)" is developed to ASIL B and traces to
+    an ASIL D requirement; "QM(B)" is developed as QM. The development level is
+    what verification, coverage and review depend on, so that is the ASIL the
+    checker compares. The parent ASIL must not be QM or lower than the level.
+    """
+    text = str(label).strip().upper()
+    if not text.replace('ASIL', '').strip(' -_'):
+        return 'QM', None  # a bare "ASIL" read as QM before decomposition support; keep that
+    match = _ASIL_LABEL.match(text)
+    if not match:
+        raise ValueError(f'Unknown ASIL {label!r}; expected one of {", ".join(ASIL_ORDER)}, '
+                         'optionally with a decomposed parent ASIL such as "B(D)"')
+    level, parent = match.groups()
+    if parent is not None and (parent == 'QM' or asil_rank(parent) < asil_rank(level)):
+        raise ValueError(f'Invalid ASIL decomposition {label!r}: the parent ASIL in brackets must be A-D '
+                         f'and at least the development level {level}')
+    return level, parent
+
+
 def max_asil(values) -> str:
     values = [v for v in values if v]
     return max(values, key=asil_rank) if values else 'QM'
@@ -80,8 +108,9 @@ def load_manifest(source: str | Path | dict | None = None) -> dict:
     for comp in manifest['components']:
         if not comp.get('name') or not comp.get('paths'):
             raise ValueError('Each component needs a name and at least one path pattern')
-        comp['asil'] = (comp.get('asil') or 'QM').upper()
-        asil_rank(comp['asil'])
+        comp['asil'], parent = parse_asil(comp.get('asil') or 'QM')
+        if parent:
+            comp['asil_decomposed_from'] = parent
     return manifest
 
 

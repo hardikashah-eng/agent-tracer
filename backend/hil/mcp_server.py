@@ -15,6 +15,7 @@ import sys
 
 from . import core
 from .config import HilError, load_project
+from ..version import __version__
 
 PROTOCOL = '2025-06-18'
 TOOLS = [
@@ -75,7 +76,7 @@ def handle(message: dict) -> dict | None:
     if method == 'initialize':
         version = (message.get('params') or {}).get('protocolVersion') or PROTOCOL
         return {'jsonrpc': '2.0', 'id': mid, 'result': {'protocolVersion': version, 'capabilities': {'tools': {}},
-                                                         'serverInfo': {'name': 'agent-tracer-hil', 'version': '1.0.0'}}}
+                                                         'serverInfo': {'name': 'agent-tracer-hil', 'version': __version__}}}
     if method == 'ping':
         return {'jsonrpc': '2.0', 'id': mid, 'result': {}}
     if method == 'tools/list':

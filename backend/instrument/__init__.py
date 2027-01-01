@@ -9,7 +9,8 @@ Three ways in, from least to most explicit:
 Each model call becomes `llm.before` / `llm.after` (or `llm.error`) with the model, tool
 names offered and called, finish reason and the provider's token usage. Prompts and
 completions are not recorded unless `capture_content=True`. Streaming responses are
-recorded when the stream is exhausted or closed. A failure to record never breaks the call.
+recorded when the stream is exhausted or closed, or when a
+`for` / `async for` loop over it is left early. A failure to record never breaks the call.
 """
 import inspect
 import logging
@@ -103,7 +104,19 @@ class _StreamProxy:
         return chunk
 
     def __iter__(self):
-        return self
+        # A generator rather than `self`: a `for` loop that the caller leaves early (break,
+        # return, an exception in the loop body) drops its only reference to this generator,
+        # which closes it, so the call still gets its llm.after (stream_complete False).
+        # Returning `self` gave no such signal and left the call pending forever.
+        try:
+            while True:
+                try:
+                    chunk = self.__next__()
+                except StopIteration:
+                    return
+                yield chunk
+        finally:
+            self._finish(complete=False)  # no-op once exhausted or failed
 
     def __next__(self):
         try:
@@ -117,7 +130,20 @@ class _StreamProxy:
         return self._seen(chunk)
 
     def __aiter__(self):
-        return self
+        return self._aiterate()
+
+    async def _aiterate(self):
+        # Same as __iter__ for `async for`: the event loop closes an abandoned async
+        # generator (asyncio schedules aclose() on its next pass), which records llm.after.
+        try:
+            while True:
+                try:
+                    chunk = await self.__anext__()
+                except StopAsyncIteration:
+                    return
+                yield chunk
+        finally:
+            self._finish(complete=False)  # no-op once exhausted or failed
 
     async def __anext__(self):
         try:

@@ -6,6 +6,9 @@ from fastapi import Header, Request
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from .validation_errors import json_safe
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
@@ -98,6 +101,12 @@ class IngestRequest(BaseModel):
 
 class Command(BaseModel):
     action: str
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error(_request: Request, exc: RequestValidationError):
+    """FastAPI's default 422 body, made renderable when the rejected input holds NaN or Infinity."""
+    return JSONResponse(status_code=422, content={'detail': json_safe(jsonable_encoder(exc.errors()))})
+
 
 def get_session(sid):
     s = tracer.get(sid)

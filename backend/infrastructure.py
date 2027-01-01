@@ -14,16 +14,16 @@ def correlate(sessions):
             failures = [s for s in cohort if s.status == 'failed']
             groups.append(dict(field=field, value=value, runs=len(cohort), failed=len(failures),
                                failure_rate=len(failures)/len(cohort), session_ids=[s.id for s in cohort], timing=timings(cohort),
-                               matched_dimensions={key: sorted({str(s.metadata.get(key, 'unknown')) for s in cohort}) for key in FIELDS if key != field}))
+                               matched_dimensions={key: sorted({label(s.metadata, key) for s in cohort}) for key in FIELDS if key != field}))
     return dict(groups=groups, included_runs=len(completed), excluded_runs=len(sessions)-len(completed),
-                missing_metadata_runs=sum(not any(k in s.metadata for k in FIELDS) for s in completed),
+                missing_metadata_runs=sum(not any(s.metadata.get(k) is not None for k in FIELDS) for s in completed),
                 warning='Observational association only. Scenario, binary, and worker assignment can confound rates; compare matched cohorts.')
 
 
 def experiment_plan(baseline, candidate):
     differences = {k: [baseline.metadata.get(k), candidate.metadata.get(k)] for k in FIELDS if baseline.metadata.get(k) != candidate.metadata.get(k)}
     return dict(changed_dimensions=differences,
-                controlled=len(differences)==1 and all(k in baseline.metadata and k in candidate.metadata for k in FIELDS),
+                controlled=len(differences)==1 and all(baseline.metadata.get(k) is not None and candidate.metadata.get(k) is not None for k in FIELDS),
                 next_checks=['Match scenario, model, and binary before changing node/BSP.',
                              'Repeat independent trials and record success/failure; two observed runs do not establish a causal effect.'],
                 warning='A matching plan, not an executed infrastructure experiment.')
@@ -39,3 +39,9 @@ def timings(sessions):
             result[key] = {'samples': len(values), 'mean': sum(values)/len(values),
                            'p95_nearest_rank': values[max(0, math.ceil(.95*len(values))-1)]}
     return result
+
+
+def label(metadata, key):
+    """A null value is unknown, like a missing key; cohorts never form on None either."""
+    value = metadata.get(key)
+    return 'unknown' if value is None else str(value)

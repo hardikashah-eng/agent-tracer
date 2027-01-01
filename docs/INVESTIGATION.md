@@ -162,6 +162,9 @@ as evidence about real hardware or model quality.
 
 The existing `/experiments` endpoint remains the older synthetic context-ablation
 lab; it is separate from recorded interventions and observed paired-trial analysis.
+On a live run it appends an `experiment.completed` event. Restored traces are
+read-only, so there it returns the same deterministic result with `recorded: false`
+and leaves the trace unchanged.
 
 ## Security and limits
 

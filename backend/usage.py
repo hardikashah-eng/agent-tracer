@@ -209,11 +209,17 @@ def _add(bucket, call):
     bucket['duration_ms'] += call['duration_ms'] or 0
 
 
+# Bucket sums keep the precision infer_cost gives one call (8 decimal places, i.e. one token at
+# $0.01 per million). Rounding coarser than that turned a priced bucket under $0.0000005 into 0,
+# which then printed as '-' with no cost source, as if the calls had never been priced.
+COST_DECIMALS = 8
+
+
 def _finish(bucket):
     out = dict(bucket)
-    out['reported_cost_usd'] = round(out['reported_cost_usd'], 6)
-    out['inferred_cost_usd'] = round(out['inferred_cost_usd'], 6)
-    out['cost_usd'] = round(out['reported_cost_usd'] + out['inferred_cost_usd'], 6)
+    out['reported_cost_usd'] = round(out['reported_cost_usd'], COST_DECIMALS)
+    out['inferred_cost_usd'] = round(out['inferred_cost_usd'], COST_DECIMALS)
+    out['cost_usd'] = round(out['reported_cost_usd'] + out['inferred_cost_usd'], COST_DECIMALS)
     out['duration_ms'] = round(out['duration_ms'], 1)
     return out
 

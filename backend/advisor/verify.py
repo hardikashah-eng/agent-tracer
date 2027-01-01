@@ -12,18 +12,26 @@ from .metrics import PRIMARY_METRIC, SAVINGS_KEY, mean, metric_value, stdev
 from .model import content_hash
 
 Z_ALPHA, Z_POWER = 1.96, 0.84  # two-sided alpha 0.05, power 0.8
-T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 10: 2.23, 12: 2.18,
-       15: 2.13, 20: 2.09, 25: 2.06, 30: 2.04}
+# Two-sided 95% critical values of Student's t (upper 0.025 quantile) by degrees of freedom, as published in
+# NIST/SEMATECH e-Handbook of Statistical Methods, section 1.3.6.7.2 "Critical Values of the Student's t
+# Distribution" (https://www.itl.nist.gov/div898/handbook/eda/section3/eda3672.htm), rounded to 3 decimals.
+# This copy keeps every df from 1 to 30 and selected rows above; _t95 falls back to the next smaller row.
+T95 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228,
+       11: 2.201, 12: 2.179, 13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093,
+       20: 2.086, 21: 2.080, 22: 2.074, 23: 2.069, 24: 2.064, 25: 2.060, 26: 2.056, 27: 2.052, 28: 2.048,
+       29: 2.045, 30: 2.042, 40: 2.021, 50: 2.009, 60: 2.000, 80: 1.990, 100: 1.984, 120: 1.980}
 SUCCESS_MARGIN = 0.05
 
 
 def _t95(df: int) -> float:
+    """Critical t for a two-sided 95% interval with ``df`` degrees of freedom.
+
+    Between table rows, use the next *smaller* df: t falls as df grows, so that value is never below the
+    exact one and the interval is never narrower than it should be (it errs towards "inconclusive").
+    """
     if df <= 0:
         return float('inf')
-    for k in sorted(T95):
-        if df <= k:
-            return T95[k]
-    return 1.96
+    return T95[max(k for k in T95 if k <= df)]
 
 
 def _primary_lever(rec):

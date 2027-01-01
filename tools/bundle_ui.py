@@ -5,13 +5,18 @@ Runs `npm ci` and `npm run build` in frontend/ unless --skip-build is given or
 frontend/dist is already newer than every source file, then copies frontend/dist
 to backend/ui. Returns a short message instead of failing when Node is missing,
 so an API-only install still works.
+
+setup.py also uses skip_requested() and without_ui(): with AGENT_TRACER_SKIP_UI_BUILD=1 the
+package leaves out backend/ui even when an earlier bundle left one on disk.
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+SKIP_ENV = 'AGENT_TRACER_SKIP_UI_BUILD'
 SOURCES = ('src', 'index.html', 'sidecar.html', 'package.json', 'package-lock.json', 'vite.config.js')
 
 
@@ -30,6 +35,18 @@ def dist_is_fresh(frontend):
     if not (dist / 'index.html').is_file():
         return False
     return _newest([dist]) >= _newest([frontend / name for name in SOURCES])
+
+
+def skip_requested(env=None):
+    """True when the build was asked for an API-only package (AGENT_TRACER_SKIP_UI_BUILD=1)."""
+    env = os.environ if env is None else env
+    return env.get(SKIP_ENV) == '1'
+
+
+def without_ui(files, ui_dir):
+    """Drop the files inside ui_dir (the bundled UI, backend/ui) from a list of data files."""
+    ui = os.path.abspath(ui_dir)
+    return [f for f in files if os.path.commonpath([ui, os.path.abspath(f)]) != ui]
 
 
 def bundle_ui(root, *, build=True, run=subprocess.run, which=shutil.which):

@@ -282,7 +282,9 @@ def _context(events: list, metadata: dict, manifest: dict) -> Context:
     pattern = re.compile(manifest['requirement_pattern'])
     for text in (goal_id, ctx.goal):
         if isinstance(text, str):
-            ids += pattern.findall(text)
+            # The whole match is the ID. findall() would return only the groups when the
+            # manifest's pattern has any (``(SWR|TSR)-\d+`` gives "SWR"), or tuples with two or more.
+            ids += [m.group(0) for m in pattern.finditer(text)]
     ctx.requirement_ids = sorted(set(ids))
     ctx.initiator = p.get('initiator') or p.get('user') or p.get('requested_by') or metadata.get('initiator') or metadata.get('user')
     scope = p.get('scope') or p.get('allowed_paths') or metadata.get('scope')

@@ -5,6 +5,7 @@ per-session saving if it were fixed. Nothing here calls a model or a tool.
 """
 from __future__ import annotations
 
+import json
 import re
 import statistics
 from collections import defaultdict
@@ -73,6 +74,35 @@ def _turn_costs(trace: SessionTrace, decomposition: dict) -> tuple[float, float]
     return tok, ms
 
 
+def _text_key(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str, sort_keys=True)
+
+
+def _assistant_text_by_seq(trace: SessionTrace) -> list[tuple[int, Any]]:
+    """Assistant text with the seq at which it was written.
+
+    A prompt snapshot replays the whole conversation, so an assistant turn written
+    before a tool call reappears in every later snapshot. Dating it at the later
+    snapshot's seq would count it as text written after the call. So a snapshot's
+    assistant message that matches a captured model output is left to that output
+    (already listed at its own seq), and any other is dated at the earliest
+    snapshot that holds it.
+    """
+    out = [(c.seq, c.output) for c in trace.llm_calls if c.output is not None]
+    outputs = {_text_key(text) for _, text in out}
+    first: dict[str, tuple[int, Any]] = {}
+    for snap in trace.snapshots:
+        seq = snap.get('seq', 0)
+        for m in (snap.get('payload') or {}).get('messages', []):
+            text = m.get('content')
+            if m.get('role') != 'assistant' or text is None:
+                continue
+            key = _text_key(text)
+            if key not in outputs and (key not in first or seq < first[key][0]):
+                first[key] = (seq, text)
+    return out + list(first.values())
+
+
 def detect_session(trace: SessionTrace, decomposition: dict, config: AdvisorConfig) -> list[dict]:
     out: list[dict] = []
     turn_tokens, turn_ms = _turn_costs(trace, decomposition)
@@ -110,13 +140,7 @@ def detect_session(trace: SessionTrace, decomposition: dict, config: AdvisorConf
                                  'turns': len(wasted)}, 'efficacy', ownership=group[0].ownership))
 
     # large_low_use_result
-    later_text_by_seq = []
-    for c in trace.llm_calls:
-        later_text_by_seq.append((c.seq, c.output))
-    for snap in trace.snapshots:
-        for m in (snap.get('payload') or {}).get('messages', []):
-            if m.get('role') == 'assistant':
-                later_text_by_seq.append((snap.get('seq', 0), m.get('content')))
+    later_text_by_seq = _assistant_text_by_seq(trace)
     for c in calls:
         if not c.ok or c.result_tokens < config.large_result_tokens:
             continue

@@ -12,7 +12,7 @@ from .validation_errors import json_safe
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictBool
-from .tracer import tracer
+from .tracer import SUBSCRIBER_RESYNC, tracer
 from .ui_assets import find_ui_dir
 from .diagnosis import diagnose
 import copy
@@ -481,6 +481,10 @@ async def ws(websocket: WebSocket, sid: str):
             if tracer.get(sid) is None:
                 await websocket.close(code=4404)
                 break
+            if ev is SUBSCRIBER_RESYNC:  # this viewer fell behind and was dropped: resend all, then rejoin
+                data = snapshot(s); s.subscribers.add(q)
+                await websocket.send_json({'type': 'snapshot', 'data': data})
+                continue
             await websocket.send_json({'type': 'event', 'data': ev, 'status': s.status, 'paused': s.paused})
     except (WebSocketDisconnect, RuntimeError): pass
     finally: s.subscribers.discard(q)

@@ -1,4 +1,5 @@
 import asyncio
+import copy
 
 import pytest
 from fastapi import WebSocketDisconnect
@@ -58,3 +59,39 @@ async def test_websocket_survives_idle_timeout_or_closes_if_expired(monkeypatch,
         assert [m['type'] for m in sock.messages] == ['snapshot', 'event']
         assert sock.messages[1]['data']['kind'] == 'debug.resume'
         assert sock.close_code is None
+
+
+def test_websocket_resends_snapshot_after_viewer_falls_behind(monkeypatch):
+    """A viewer whose queue overflowed gets a fresh snapshot and live events again, not silence."""
+    tracer = Tracer()
+    session = tracer.create()
+    monkeypatch.setattr(main, 'tracer', tracer)
+
+    class Socket:
+        def __init__(self):
+            self.messages = []
+
+        async def accept(self):
+            pass
+
+        async def close(self, code):
+            raise AssertionError(f'unexpected close {code}')
+
+        async def send_json(self, message):
+            self.messages.append(copy.deepcopy(message))  # a real socket serializes at send time
+            snapshots = sum(m['type'] == 'snapshot' for m in self.messages)
+            if message['type'] == 'snapshot' and snapshots == 1:
+                for i in range(2100):  # more than the 2048-event queue holds
+                    tracer.emit(session, 'tool.before', f'tool-{i}')
+            elif message['type'] == 'snapshot':
+                tracer.emit(session, 'agent.completed', 'agent')
+            else:
+                raise WebSocketDisconnect()
+
+    sock = Socket()
+    asyncio.run(main.ws(sock, session.id))
+    assert [m['type'] for m in sock.messages] == ['snapshot', 'snapshot', 'event']
+    assert len(sock.messages[1]['data']['events']) == 2100
+    assert sock.messages[2]['data']['kind'] == 'agent.completed'
+    assert sock.messages[2]['status'] == 'completed'
+    assert not session.subscribers

@@ -20,6 +20,7 @@ build and scenarios, and an append-only event log the hooks read.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import time
@@ -69,6 +70,24 @@ def find_root(start: Path) -> Path:
     return start
 
 
+def merge_defaults(defaults: dict, user: dict) -> dict:
+    """Overlay ``user`` on ``defaults``, merging dict-valued defaults key by key.
+
+    A partial section such as ``"budget": {}`` keeps the default
+    ``jobs_per_session`` instead of dropping it (which core.run reads as no
+    limit). An explicit value, including ``null``, still wins. The result
+    shares no nested objects with ``defaults``, so callers can't mutate it.
+    """
+    merged = copy.deepcopy(defaults)
+    for key, value in user.items():
+        base = merged.get(key)
+        if isinstance(base, dict) and isinstance(value, dict):
+            merged[key] = merge_defaults(base, value)
+        else:
+            merged[key] = copy.deepcopy(value)
+    return merged
+
+
 def load_project(cwd: str | Path | None = None, env=os.environ) -> Project:
     explicit = env.get('AGENT_HIL_CONFIG')
     root = find_root(Path(cwd or os.getcwd()).resolve())
@@ -81,7 +100,9 @@ def load_project(cwd: str | Path | None = None, env=os.environ) -> Project:
         user = json.loads(path.read_text(encoding='utf-8'))
     except ValueError as exc:
         raise HilError(f'Invalid {path}: {exc}', 2) from exc
-    config = {**DEFAULTS, **user}
+    if not isinstance(user, dict):
+        raise HilError(f'Invalid {path}: expected a JSON object', 2)
+    config = merge_defaults(DEFAULTS, user)
     if not config.get('perf_manifest'):
         raise HilError('.hil.json needs "perf_manifest"', 2)
     return Project(root=root, config=config)

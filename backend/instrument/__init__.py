@@ -149,7 +149,10 @@ class _StreamProxy:
         return self
 
     def __exit__(self, *exc_info):
-        self._finish(exc_info[1] if isinstance(exc_info[1], Exception) else None, complete=False)
+        # The provider's own errors are recorded where they surface, in __next__. An
+        # exception that reaches here unrecorded was raised by the caller's code inside the
+        # `with` block, so the model call itself did not fail: record it as left early.
+        self._finish(complete=False)
         if hasattr(self._stream, '__exit__'):
             return self._stream.__exit__(*exc_info)
         return False
@@ -160,7 +163,7 @@ class _StreamProxy:
         return self
 
     async def __aexit__(self, *exc_info):
-        self._finish(exc_info[1] if isinstance(exc_info[1], Exception) else None, complete=False)
+        self._finish(complete=False)  # as __exit__: a caller's exception is not the model's
         if hasattr(self._stream, '__aexit__'):
             return await self._stream.__aexit__(*exc_info)
         return False

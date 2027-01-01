@@ -27,7 +27,9 @@ client = instrument(OpenAI(), session=session)  # or just this one
 Each call records `llm.before` (model, message count, tool names offered, limits) and
 `llm.after` (response model, finish reason, tools the model called, token usage with cached
 and reasoning counts) or `llm.error` (type, HTTP status, whether it is retryable). Streams are
-recorded once, when exhausted or closed (`stream_complete` says which).
+recorded once, when exhausted or closed (`stream_complete` says which). An exception your
+own code raises inside `with stream:` closes the stream early (`stream_complete: false`);
+only the provider's own errors become `llm.error`.
 
 - Prompts and completions are **not** recorded unless you pass `capture_content=True`
   (`--capture-content` for the runner); API keys are never read.

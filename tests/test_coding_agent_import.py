@@ -158,7 +158,7 @@ def test_detect_and_discover(tmp_path):
 def test_default_paths_respect_env(tmp_path):
     (tmp_path / 'c' / 'projects').mkdir(parents=True)
     (tmp_path / 'x' / 'sessions').mkdir(parents=True)
-    env = {'CLAUDE_CONFIG_DIR': str(tmp_path / 'c'), 'CODEX_HOME': str(tmp_path / 'x')}
+    env = {'CLAUDE_CONFIG_DIR': str(tmp_path / 'c'), 'CODEX_HOME': str(tmp_path / 'x'), 'GEMINI_CLI_HOME': str(tmp_path)}
     assert default_paths(env) == [tmp_path / 'c' / 'projects', tmp_path / 'x' / 'sessions']
 
 

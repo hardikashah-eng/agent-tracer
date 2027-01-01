@@ -69,3 +69,46 @@ jobs:
         run: npm test
       - name: Production build
         run: npm run build
+
+  # TRC-08: the storage contract tests on a real Postgres, with the optional
+  # `postgres` extra installed. The password below is a throwaway for this
+  # service container only.
+  postgres:
+    name: storage on postgres 16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tracer
+          POSTGRES_PASSWORD: tracer-ci
+          POSTGRES_DB: traces
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tracer -d traces"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      AGENT_TRACER_DB: ':memory:'
+      AGENT_TRACER_TEST_PG: postgresql://tracer:tracer-ci@localhost:5432/traces
+      AGENT_TRACER_SKIP_UI_BUILD: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies and the postgres extra
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -e '.[postgres]'
+      - name: Storage tests (SQLite, shared schema on SQLite, Postgres)
+        run: python -m pytest -q tests/test_storage_backends.py -rs
+      - name: 100,000-span write and reload on Postgres
+        run: python tools/span_load.py --db "$AGENT_TRACER_TEST_PG" --spans 100000 --live 200

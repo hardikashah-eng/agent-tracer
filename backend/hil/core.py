@@ -262,6 +262,11 @@ def cancel(project: Project, job_id: str) -> dict:
     job = data['jobs'].get(job_id)
     if not job:
         raise HilError(f'Unknown job {job_id}', 2)
+    if job['status'] not in PENDING:  # finished jobs keep their result: a pass must not turn into "no result"
+        outcome = f"{job['status']}, {job['verdict']}" if job.get('verdict') else job['status']
+        return {'status': 'already_finished', 'code': 0, 'job_id': job_id, 'job_status': job['status'],
+                'verdict': job.get('verdict'),
+                'summary': f'HIL job {job_id} already finished ({outcome}); nothing to cancel. Its result is kept.'}
     ok = make_runner(project).cancel(job.get('current', job_id))
     if ok:
         job['status'] = 'cancelled'

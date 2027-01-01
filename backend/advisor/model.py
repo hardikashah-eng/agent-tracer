@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -31,8 +32,11 @@ def content_hash(value: Any) -> str:
 
 
 def _num(*values):
+    """First usable figure among aliases. Durations, token counts and ratios are never negative,
+    NaN or infinite: such a value is treated as missing (the next alias is tried), as in
+    backend/usage.py, so it cannot reach averages, p95s, budgets or the JSON report."""
     for v in values:
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 and (isinstance(v, int) or math.isfinite(v)):
             return v
     return None
 

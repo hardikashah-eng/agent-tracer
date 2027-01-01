@@ -104,7 +104,7 @@ Note: Rig failure (rig orin-x-rig-01: flashing timed out); retrying on another r
   `gh api` calls and PR-creating MCP tools until HIL clears the change. It
   stays blocked; there is no limit. A broken configuration blocks the push
   (fails closed).
-- Projects without `.hil.json` are never blocked.
+- Projects with no `.hil.json` at or above the working directory and no `AGENT_HIL_CONFIG` are never blocked.
 
 ## Configuration (`.hil.json` in the project root)
 

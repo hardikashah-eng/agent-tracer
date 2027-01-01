@@ -13,11 +13,13 @@ Configure in the project's .claude/settings.json (adjust the agent-tracer path):
 Exit code 2 blocks and returns the reason to the agent. Finishing is blocked at
 most ``stop_block_limit`` times per build (default 2), so a farm outage cannot
 trap the agent; pushing stays blocked until HIL clears the change. Projects
-without .hil.json are never blocked.
+with no .hil.json at or above the cwd and no ``AGENT_HIL_CONFIG`` are never
+blocked.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -36,14 +38,16 @@ def _wants_push(event: dict) -> bool:
     return isinstance(command, str) and bool(PUSH.search(command))
 
 
-def run(mode: str, event: dict) -> tuple[int, str]:
+def run(mode: str, event: dict, env=os.environ) -> tuple[int, str]:
     cwd = event.get('cwd')
-    if not (Path(cwd or '.') / '.hil.json').exists() and not _has_config_above(cwd):
+    # AGENT_HIL_CONFIG is how load_project and the CLI find a config that is not
+    # named .hil.json, so the hook must not treat the project as unconfigured.
+    if not env.get('AGENT_HIL_CONFIG') and not _has_config_above(cwd):
         return 0, ''
     if mode == 'pretool' and not _wants_push(event):
         return 0, ''
     try:
-        project = load_project(cwd)
+        project = load_project(cwd, env=env)
         status = core.gate(project)
     except HilError as exc:
         if mode == 'pretool':

@@ -1,0 +1,8 @@
+# What the sdist carries beyond the packages and package data, so that
+# `pip install agent-tracer-<version>.tar.gz` builds a wheel with no Node and no network:
+# setup.py imports the UI bundler from tools/, and the prebuilt UI keeps the wheel's UI.
+# Frontend sources stay out on purpose: with no frontend/package.json, setup.py keeps backend/ui as is.
+# See docs/PACKAGING.md.
+include tools/bundle_ui.py
+graft backend/ui
+global-exclude *.py[cod] *.sqlite3*

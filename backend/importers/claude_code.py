@@ -155,7 +155,9 @@ def parse(path):
     status = 'interrupted' if open_tools else 'completed'
     timeline.add(last_ts, 'agent.completed' if status == 'completed' else 'agent.interrupted', SOURCE, {'source': SOURCE})
     if models:
-        meta['model'] = max(set(models), key=models.count)
+        # Most-used model; a tie goes to the one seen first. max() over a set breaks ties in
+        # string-hash order, which PYTHONHASHSEED changes per process.
+        meta['model'] = max(dict.fromkeys(models), key=models.count)
     if goal:
         meta['title'] = preview(goal.splitlines()[0], 120)
     if skipped:

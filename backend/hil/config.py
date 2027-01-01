@@ -84,7 +84,31 @@ def load_project(cwd: str | Path | None = None, env=os.environ) -> Project:
     config = {**DEFAULTS, **user}
     if not config.get('perf_manifest'):
         raise HilError('.hil.json needs "perf_manifest"', 2)
+    check_sections(config, path)
     return Project(root=root, config=config)
+
+
+SECTIONS = ('build', 'runner', 'budget', 'tracer')
+
+
+def check_sections(config: dict, path: Path) -> None:
+    """Reject section values the HIL loop would crash on, with exit code 2.
+
+    ``build``, ``runner``, ``budget`` and ``tracer`` are read as objects
+    (``cfg.get(...)``), so a value such as ``"budget": 4`` or
+    ``"runner": "http"`` used to surface as an AttributeError traceback from
+    ``hil run`` (exit 1, which reads as a HIL failure). ``null`` stays allowed:
+    the readers treat it as an empty section. ``budget.jobs_per_session`` is
+    compared with the jobs used, so it must be a number (or ``null`` for no
+    limit); ``"4"`` used to crash with a TypeError.
+    """
+    for name in SECTIONS:
+        value = config.get(name)
+        if value is not None and not isinstance(value, dict):
+            raise HilError(f'Invalid {path}: "{name}" must be an object, not {type(value).__name__}', 2)
+    jobs = (config.get('budget') or {}).get('jobs_per_session')
+    if jobs is not None and (isinstance(jobs, bool) or not isinstance(jobs, (int, float)) or jobs < 0):
+        raise HilError(f'Invalid {path}: "budget.jobs_per_session" must be a non-negative number or null, not {jobs!r}', 2)
 
 
 class State:

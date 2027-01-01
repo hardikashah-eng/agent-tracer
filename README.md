@@ -90,6 +90,7 @@ Prompts and tool output stay out unless you pass `--include-content`. See [docs/
 - `resume`: clears the step budget and temporary pause breakpoint, but preserves user-defined breakpoints.
 - `cancel`: cancels the sample task; in a production harness, cancellation behavior depends on the tools involved.
 - Breakpoints match `kind` and `name` using shell globs; optional `contains` matches a substring in checkpoint payload.
+- Breakpoints only fire at checkpoints of a running in-process harness, so `POST /api/sessions/{id}/breakpoints` answers 409 for restored traces, telemetry-only external sessions and finished runs instead of listing a breakpoint that never fires.
 - WebSocket sends an initial snapshot and subsequent events; clients de-duplicate by sequence number.
 
 ## Let your coding agent read its traces (MCP)

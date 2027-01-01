@@ -468,24 +468,76 @@ def enclosing_functions(project: Project, diff: str) -> dict[str, set]:
     """Functions that contain the added lines, found by scanning the current file upward for a signature.
 
     Diff hunk headers usually name the function, but not for hunks near the top of a file; this fills the gap
-    so suggestions can be matched to the functions a HIL profile diff names.
+    so suggestions can be matched to the functions a HIL profile diff names. Each added line is located by its
+    line number in the hunk, so a line that also appears earlier in the file (a lock, a log call) is credited to
+    the function it was added to. Without a usable number (``*** Update File:`` patches, or the file changed
+    since the diff was taken) the first identical line in the file is used.
     """
-    from ..safety.extract import parse_diff
     out: dict[str, set] = {}
-    for path, (added, _) in parse_diff(diff).items():
+    for path, added in _added_lines(diff).items():
         target = project.root / path
-        if not target.exists() or not added:
+        if not added or not target.is_file():
             continue
         lines = target.read_text(encoding='utf-8', errors='replace').splitlines()
-        for new in added:
+        for number, new in added:
             if not new.strip():
                 continue
-            for i, line in enumerate(lines):
-                if line == new:
-                    for j in range(i, -1, -1):
-                        m = SIGNATURE.match(lines[j])
-                        if m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'sizeof'):
-                            out.setdefault(path, set()).add(m.group(1))
-                            break
+            if number is not None and 0 < number <= len(lines) and lines[number - 1] == new:
+                at = number - 1
+            else:
+                at = next((i for i, line in enumerate(lines) if line == new), None)
+            if at is None:
+                continue
+            for j in range(at, -1, -1):
+                m = SIGNATURE.match(lines[j])
+                if m and m.group(1) not in ('if', 'for', 'while', 'switch', 'return', 'sizeof'):
+                    out.setdefault(path, set()).add(m.group(1))
                     break
+    return out
+
+
+HUNK_HEADER = re.compile(r'^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
+PATCH_FILE = re.compile(r'^\*\*\* (?:Update|Add|Delete) File: (.+)$')
+
+
+def _added_lines(diff: str) -> dict[str, list[tuple[int | None, str]]]:
+    """Added lines per file as (1-based line number in the new file, or None when the diff has none, text)."""
+    out: dict[str, list[tuple[int | None, str]]] = {}
+    current, number, old_left, new_left = None, None, 0, 0
+    for line in (diff or '').splitlines():
+        if old_left > 0 or new_left > 0:  # inside a numbered hunk: every line is content
+            if line.startswith('+'):
+                if current is not None:
+                    out[current].append((number, line[1:]))
+                number += 1
+                new_left -= 1
+            elif line.startswith('-'):
+                old_left -= 1
+            elif not line.startswith('\\'):  # "\ No newline at end of file" counts for neither side
+                number += 1
+                old_left -= 1
+                new_left -= 1
+            continue
+        header = PATCH_FILE.match(line)
+        if header:
+            current, number = header.group(1).strip(), None
+            out.setdefault(current, [])
+            continue
+        if line.startswith('+++ '):
+            target = line[4:].split('\t')[0].strip()
+            target = target[2:] if target.startswith('b/') else target  # git's default destination prefix
+            current = None if target == '/dev/null' else target
+            if current:
+                out.setdefault(current, [])
+            continue
+        hunk = HUNK_HEADER.match(line)
+        if hunk:
+            old_left = 1 if hunk.group(1) is None else int(hunk.group(1))
+            number = int(hunk.group(2))
+            new_left = 1 if hunk.group(3) is None else int(hunk.group(3))
+            continue
+        if line.startswith(('--- ', 'diff --git', '@@')):
+            continue
+        if current is not None and line.startswith('+'):  # unnumbered patch: position unknown
+            out[current].append((None, line[1:]))
     return out

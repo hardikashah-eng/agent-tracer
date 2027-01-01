@@ -10,6 +10,13 @@ import re
 REDACTED = '[REDACTED:{}]'
 MODES = ('off', 'secrets', 'strict')
 
+# A secret-named key, optionally after identifier segments ending in `_` (`MY_APP_API_KEY`).
+# `\b` alone cannot see a key inside an identifier, because `_` is a word character.
+_SECRET_KEY = (
+    r'(?i)\b(?:[A-Za-z0-9]+_)*(?:api[_-]?key|secret[_-]?access[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|password|passwd|pwd|'
+    r'access[_-]?token|auth[_-]?token|refresh[_-]?token|token)'
+)
+
 # (kind, pattern, group to mask: 0 = whole match). Order matters: specific before generic.
 SECRET_PATTERNS = [
     ('private_key', re.compile(r'-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----'), 0),
@@ -27,14 +34,18 @@ SECRET_PATTERNS = [
     ('basic_auth', re.compile(r'(?i)\bbasic\s+([A-Za-z0-9+/]{16,}={0,2})'), 1),
     ('url_password', re.compile(r'\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@]+:([^\s@/]+)@'), 1),
     # A quoted value after a secret-named key: the whole literal, up to the closing quote.
+    # The key may carry an identifier prefix (`DB_PASSWORD`, `GITHUB_TOKEN`, `AWS_SECRET_ACCESS_KEY`),
+    # as in `.env` files and `env` output. A value wholly inside angle brackets is a tokenizer
+    # special token (`"bos_token": "<|begin_of_text|>"`) and `"$NAME"` or `"${NAME}"` is a shell
+    # variable reference; neither is a credential.
     ('assigned_secret', re.compile(
-        r'(?i)\b(?:api[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|password|passwd|pwd|access[_-]?token|'
-        r'auth[_-]?token|refresh[_-]?token|token)["\']?\s*[:=]\s*(["\'])([^"\'\s]{8,})\1'), 2),
+        _SECRET_KEY + r'["\']?\s*[:=]\s*(["\'])(?!<[^"\'\s]*>\1|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\1)'
+        r'([^"\'\s]{8,})\1'), 2),
     ('assigned_secret', re.compile(
-        r'(?i)\b(?:api[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|password|passwd|pwd|access[_-]?token|'
-        r'auth[_-]?token|refresh[_-]?token|token)["\']?\s*[:=]\s*["\']?'
+        _SECRET_KEY + r'["\']?\s*[:=]\s*["\']?'
         # Secret-looking values only: 8+ chars with a digit and no dots, brackets or parentheses,
         # so code such as `password = os.environ["PW"]` or `token = get_token()` stays readable.
+        r'(?!\$[A-Za-z_][A-Za-z0-9_]*(?![A-Za-z0-9_\-+/=~!@#$%^*]))'
         r'((?=[A-Za-z_\-+/=~!@#$%^*]*\d)[A-Za-z0-9_\-+/=~!@#$%^*]{8,})'), 1),
 ]
 STRICT_PATTERNS = [

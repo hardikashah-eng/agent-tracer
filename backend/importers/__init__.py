@@ -6,6 +6,7 @@
 Files are only read. Re-running is cheap: a file whose size and modification time match the
 already imported session is skipped, and a changed file replaces its session (stable IDs).
 """
+import logging
 import os
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from .common import read_jsonl
 
 PARSERS = {claude_code.SOURCE: claude_code, codex.SOURCE: codex}
 SNIFF_LINES = 25
+log = logging.getLogger(__name__)
 
 
 def default_paths(env=None):
@@ -64,8 +66,20 @@ def fingerprint(file):
     return f'{stat.st_size}:{stat.st_mtime_ns}'
 
 
+class MalformedLog(ValueError):
+    """A log the parser could not read: valid JSON lines with types the format never uses."""
+
+
 def parse_file(source, file):
-    session = PARSERS[source].parse(file)
+    """Parse one log. A parser error the log's content causes is raised as MalformedLog (a
+    ValueError), so a caller that skips unreadable files skips this one too."""
+    try:
+        session = PARSERS[source].parse(file)
+    except (OSError, ValueError, RecursionError, MemoryError):
+        raise
+    except Exception as exc:  # e.g. a dict where an id string belongs: TypeError (unhashable), AttributeError
+        log.warning('skipping %s: unexpected %s in a %s log: %s', file, type(exc).__name__, source, exc)
+        raise MalformedLog(f'{file}: {type(exc).__name__}: {exc}') from exc
     if session is not None:
         session['metadata']['source_fingerprint'] = fingerprint(file)
     return session

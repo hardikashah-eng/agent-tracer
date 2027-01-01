@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from .overview import metadata_text
 from .comparison import compare
 from .diagnosis import diagnose
 
@@ -190,7 +191,7 @@ def list_sessions(reader, args):
     for body in _newest_first(reader.load()):
         if status and body.get('status') != status:
             continue
-        if needle and needle.lower() not in json.dumps(body.get('metadata') or {}, default=str).lower():
+        if needle and needle.lower() not in metadata_text(body.get('metadata') or {}).lower():
             continue
         rows.append(_summary(body))
     shown = rows[:limit]

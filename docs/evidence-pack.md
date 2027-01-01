@@ -67,6 +67,10 @@ The JSON is parsed strictly: duplicate keys, `NaN`, `Infinity` and numbers too l
 64-bit float (such as `1e999`, which would read as Infinity) are refused, because they make a
 record ambiguous and cannot be canonicalized for `integrity.content_sha256`.
 
+Validation says the record is well formed, not that the change is traced and tested. For that,
+`agent-tracer evidence validate --checks` runs the [evidence checks](EVIDENCE_CHECKS.md):
+`TRACE`, `TESTS-AFTER-LAST-EDIT` and `TEST-TAMPER`.
+
 ## Structure
 
 Required: `format`, `schema_version`, `pack_id`, `created_at`, `generator`, `change`, `agent`.

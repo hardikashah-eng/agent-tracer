@@ -3,6 +3,8 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {CATEGORIES, LATENCY, STATUS, fmt, fmtMs, fmtRelChange, groupLevers, ledgerFor, planFor, segments, sortTools, ticks, turnColumns, waterfall} from './advisorView.js';
 import './advisor.css';
 
+import {removeLedgerEntry} from './ledgerRemove.js';
+
 const Badge = ({status}) => {
   const [label, color] = STATUS[status] || [status, '#94a3b8'];
   return <span className="adv-badge" style={{borderColor: color, color}}>{label}</span>;
@@ -148,9 +150,7 @@ export default function AdvisorPanel({sid, api = '', events = []}) {
     if (!ok) setBusy(false);
     return ok;
   }
-  async function remove(id) {
-    try { await fetch(`${api}/api/advisor/ledger/${encodeURIComponent(id)}`, {method: 'DELETE'}); await analyze(); } catch (e) { setError(e.message); }
-  }
+  const remove = id => removeLedgerEntry(id, {api, refresh: analyze, onError: setError});
   const session = report?.sessions.find(s => s.session_id === selected) || report?.sessions[0];
   const s = report?.summary;
   return <section className="advisor-panel" aria-label="Harness advisor">

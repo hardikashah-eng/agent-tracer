@@ -1,7 +1,8 @@
 """Configuration and on-disk state for the agent HIL loop.
 
 Config lives in the project being edited, in ``.hil.json`` (or the path in
-``AGENT_HIL_CONFIG``). Paths in it are relative to the project root.
+``AGENT_HIL_CONFIG``; a relative one is taken from the project directory
+passed to ``load_project``). Paths in it are relative to the project root.
 
     {
       "perf_manifest": "perf/manifest.json",
@@ -71,8 +72,11 @@ def find_root(start: Path) -> Path:
 
 def load_project(cwd: str | Path | None = None, env=os.environ) -> Project:
     explicit = env.get('AGENT_HIL_CONFIG')
-    root = find_root(Path(cwd or os.getcwd()).resolve())
-    path = Path(explicit) if explicit else root / '.hil.json'
+    base = Path(cwd or os.getcwd()).resolve()
+    root = find_root(base)
+    # A relative AGENT_HIL_CONFIG is relative to the project directory passed
+    # in (hil --cwd, AGENT_HIL_PROJECT), not to whatever the process cwd is.
+    path = base / Path(explicit).expanduser() if explicit else root / '.hil.json'
     if explicit:
         root = path.resolve().parent
     if not path.exists():

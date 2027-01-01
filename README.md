@@ -454,3 +454,7 @@ cleanly, score lower and pass the project's verify command in a throwaway
 worktree. `--applied` records what was applied so later HIL results confirm or
 refute each remedy. Also as `hil_suggest` (MCP), `POST /api/hil/suggest`, and
 `--format md` for PR review comments. See [docs/HIL_SUGGESTIONS.md](docs/HIL_SUGGESTIONS.md).
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

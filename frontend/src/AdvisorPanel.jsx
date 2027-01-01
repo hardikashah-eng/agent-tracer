@@ -1,3 +1,4 @@
+import {applyRecommendation} from './ledgerApply.js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {CATEGORIES, LATENCY, STATUS, fmt, fmtMs, groupLevers, ledgerFor, planFor, segments, sortTools, ticks, turnColumns, waterfall} from './advisorView.js';
 import './advisor.css';
@@ -98,7 +99,7 @@ function Recommendation({rec, report, onApply, busy}) {
       <div className="adv-actions">
         <button disabled={!plan} onClick={() => setShowPlan(v => !v)} title={plan ? '' : 'Plans are generated for the top recommendations'}>{showPlan ? 'Hide' : 'Show'} verification plan</button>
         <input placeholder="What changed? (optional note)" value={note} onChange={e => setNote(e.target.value)}/>
-        <button className="primary" disabled={busy} onClick={() => onApply(rec, note, plan?.id).then(() => setNote(''))}>Mark applied</button>
+        <button className="primary" disabled={busy} onClick={() => onApply(rec, note, plan?.id).then(ok => { if (ok) setNote(''); })}>Mark applied</button>
       </div>
       {showPlan && plan && <Plan plan={plan}/>}
     </div>}
@@ -143,12 +144,9 @@ export default function AdvisorPanel({sid, api = '', events = []}) {
   }
   async function apply(rec, note, planId) {
     setBusy(true); setError('');
-    try {
-      const r = await fetch(`${api}/api/advisor/ledger`, {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({recommendation_id: rec.id, note, plan_id: planId || null})});
-      if (!r.ok) throw Error((await r.json().catch(() => ({}))).detail || `Could not record (${r.status})`);
-      await analyze();
-    } catch (e) { setError(e.message); setBusy(false); }
+    const ok = await applyRecommendation({api, recommendationId: rec.id, note, planId}, {refresh: analyze, onError: setError});
+    if (!ok) setBusy(false);
+    return ok;
   }
   async function remove(id) {
     try { await fetch(`${api}/api/advisor/ledger/${encodeURIComponent(id)}`, {method: 'DELETE'}); await analyze(); } catch (e) { setError(e.message); }

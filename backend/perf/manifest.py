@@ -100,13 +100,24 @@ def all_scenarios(manifest: dict) -> list[str]:
     return seen
 
 
-def headroom(task: dict, profile: dict) -> float | None:
-    """Smallest remaining fraction of any budget, from the baseline profile (1.0 = unused, 0 = at budget)."""
+def headroom(task: dict, profile: dict, higher_is_better=()) -> float | None:
+    """Smallest remaining fraction of any budget, from the baseline profile (1.0 = unused, 0 = at budget).
+
+    A budget is a ceiling for most metrics (latency, memory): headroom is the share of the
+    budget not yet used, ``1 - value / budget``. For metrics in ``higher_is_better`` (fps,
+    throughput) the budget is a floor: headroom is the share of the measured value that can
+    be lost before the floor is reached, ``1 - budget / value``.
+    """
     measured = (profile.get('tasks', {}).get(task['name']) or {}).get('metrics') or {}
+    floors = set(higher_is_better or ())
     fractions = []
     for metric, budget in (task.get('budgets') or {}).items():
         value = measured.get(metric)
-        if isinstance(budget, (int, float)) and budget > 0 and isinstance(value, (int, float)):
+        if not (isinstance(budget, (int, float)) and budget > 0 and isinstance(value, (int, float))):
+            continue
+        if metric in floors:
+            fractions.append(max(0.0, 1.0 - budget / value) if value > 0 else 0.0)
+        else:
             fractions.append(max(0.0, 1.0 - value / budget))
     return min(fractions) if fractions else None
 

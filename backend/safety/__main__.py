@@ -1,6 +1,7 @@
 """CLI and CI gate: python -m backend.safety [files...] [--db path] --manifest safety.json [--requirements reqs.json] [--format md|json] [--strict]
 
-Exit codes: 0 pass (or no code changes), 1 gate failed, 2 no sessions or bad input.
+Exit codes: 0 pass (or no code changes), 1 gate failed, 2 no sessions, bad input, or a report that
+could not be written (a failed gate still exits 1). Missing parent directories of -o are created.
 With --require-review, a change still waiting for its independent review also fails the gate.
 """
 from __future__ import annotations
@@ -58,13 +59,29 @@ def main(argv=None) -> int:
         return 2
     result = check_sessions(sessions, manifest, strict=args.strict, requirements=baseline)
     out = to_markdown(result) if args.format == 'md' else json.dumps(result, indent=2, default=str) + '\n'
+    failed = result['verdict'] == 'fail' or (args.require_review and result['verdict'] == 'pending_review')
+    code = 1 if failed else 0
     if args.output:
-        Path(args.output).write_text(out, encoding='utf-8')
-        print(f"Wrote {args.format} report for {len(sessions)} session(s); verdict {result['verdict']} -> {args.output}")
+        if _write_report(Path(args.output), out):
+            print(f"Wrote {args.format} report for {len(sessions)} session(s); verdict {result['verdict']} -> {args.output}")
+        else:
+            # The gate ran: keep its verdict visible, and never let a write error pass as a clean exit.
+            print(f"verdict {result['verdict']} (report not written)", file=sys.stderr)
+            code = code or 2
     else:
         sys.stdout.write(out)
-    failed = result['verdict'] == 'fail' or (args.require_review and result['verdict'] == 'pending_review')
-    return 1 if failed else 0
+    return code
+
+
+def _write_report(path: Path, text: str) -> bool:
+    """Write the report, creating missing parent directories; report an OSError instead of raising it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    except OSError as exc:
+        print(f'error: cannot write report to {path}: {exc}', file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == '__main__':

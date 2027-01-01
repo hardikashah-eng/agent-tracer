@@ -26,7 +26,8 @@ TOOLS = [
      'inputSchema': {'type': 'object', 'properties': {
          'background': {'type': 'boolean', 'default': True, 'description': 'Submit and return a job id immediately'},
          'force': {'type': 'boolean', 'default': False, 'description': 'Ignore a cached result for this build'}}}},
-    {'name': 'hil_wait', 'description': 'Wait for a submitted HIL job (default: the latest pending one) up to timeout_minutes.',
+    {'name': 'hil_wait', 'description': 'Wait for a submitted HIL job (default: the latest pending one) up to timeout_minutes. '
+     'A job still on the rig when the wait ends returns status pending, which is not an error: call hil_wait again later.',
      'inputSchema': {'type': 'object', 'properties': {'job': {'type': 'string'},
                                                       'timeout_minutes': {'type': 'number', 'default': 5}}}},
     {'name': 'hil_status', 'description': 'List HIL jobs, or poll one job once.',
@@ -84,7 +85,7 @@ def handle(message: dict) -> dict | None:
         params = message.get('params') or {}
         try:
             out = call_tool(params.get('name'), params.get('arguments') or {})
-            is_error = out.get('code', 0) not in (0, 1)
+            is_error = out.get('code', 0) not in (0, 1) and out.get('status') != 'pending'  # still running is normal
         except HilError as exc:
             out, is_error = {'status': 'error', 'code': exc.code, 'summary': str(exc)}, True
         text = out['summary'] + '\n\n' + json.dumps({k: v for k, v in out.items() if k != 'summary'}, default=str)

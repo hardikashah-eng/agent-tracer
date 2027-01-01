@@ -165,8 +165,23 @@ def score_edits(edits: list, manifest: dict, profile: dict | None = None, calibr
             room = entry['headroom']
             room_factor = 0.75 if room is None else 0.5 + 0.5 * (1 - min(1.0, room))
             entry['edit_scores'].append(risk * hot_factor * room_factor)
+    by_name = {t['name']: t for t in manifest['tasks']}
+    code_changed = any(not e.is_test for e in edits)
     for item in static or []:
-        targets = [per_task[item['task']]] if item.get('task') in per_task else list(per_task.values())
+        # A reading that names a manifest task belongs to that task alone, even when no edit maps to it
+        # (shared code outside the task's paths can still grow its binary). A reading with no task, or a
+        # name the manifest does not know, cannot be placed, so it counts against every edited task.
+        # With no code edit at all there is nothing to score, as before.
+        named = item.get('task') if isinstance(item.get('task'), str) else None
+        if named in by_name:
+            if named not in per_task and code_changed:
+                task = by_name[named]
+                per_task[named] = {
+                    'task': named, 'paths': [], 'flags': [], 'edit_scores': [], 'hotness': None,
+                    'headroom': headroom(task, profile), 'scenarios': list(task['scenarios']), 'seqs': []}
+            targets = [per_task[named]] if named in per_task else []
+        else:
+            targets = list(per_task.values())
         for entry in targets:
             weight = min(0.6, 0.4 * max(1.0, item['growth'] / 0.2))
             entry['edit_scores'].append(weight)

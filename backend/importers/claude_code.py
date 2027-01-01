@@ -52,6 +52,7 @@ def parse(path):
     timeline = Timeline()
     meta = {'source': SOURCE, 'path': str(path)}
     native_id, goal, last_ts, prev_ts = None, None, None, None
+    seen = set()        # record uuids already read
     calls = {}          # message.id -> {'start', 'end', 'model', 'usage', 'text', 'tools', 'stop', 'sidechain', 'request'}
     order = []
     tool_starts = {}    # tool_use id -> (message id)
@@ -66,6 +67,11 @@ def parse(path):
         kind = obj.get('type')
         if kind not in ('user', 'assistant'):
             continue
+        record_id = obj.get('uuid')
+        if isinstance(record_id, str) and record_id:
+            if record_id in seen:  # Claude Code can log the same record twice (e.g. after a resume)
+                continue
+            seen.add(record_id)
         native_id = native_id or obj.get('sessionId')
         for key, field in (('cwd', 'cwd'), ('git_branch', 'gitBranch'), ('cli_version', 'version')):
             if isinstance(obj.get(field), str) and obj[field]:
@@ -91,7 +97,7 @@ def parse(path):
                     continue
                 if block.get('type') == 'text' and block.get('text'):
                     call['text'].append(block['text'])
-                elif block.get('type') == 'tool_use' and block.get('id'):
+                elif block.get('type') == 'tool_use' and block.get('id') and block['id'] not in tool_starts:
                     call['tools'].append((ts, block))
                     tool_starts[block['id']] = mid
         else:

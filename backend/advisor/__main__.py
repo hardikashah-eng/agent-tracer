@@ -55,6 +55,12 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if not args.inputs and not args.db:
         parser.error('provide session files and/or --db')
+    if args.db:
+        from ..trace_db import require_trace_db
+        try:
+            require_trace_db(args.db)
+        except ValueError as exc:
+            parser.error(str(exc))
     sessions = _read_sessions(args)
     if not sessions:
         print('No sessions found.', file=sys.stderr)

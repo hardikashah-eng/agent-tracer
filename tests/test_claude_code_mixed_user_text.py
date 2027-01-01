@@ -1,0 +1,110 @@
+"""A Claude Code user record that holds tool results and text keeps the text (no FastAPI needed)."""
+import json
+
+from backend.importers import claude_code
+
+SESSION = 'sess-mixed'
+
+
+def _line(kind, ts, content, **extra):
+    message = {'role': kind, 'content': content}
+    if kind == 'assistant':
+        message.update(id=extra.pop('mid'), model='claude-opus-4-5')
+    return {'type': kind, 'uuid': f'{kind}-{ts}', 'sessionId': SESSION, 'timestamp': f'2026-12-01T10:00:{ts:02d}.000Z',
+            'message': message, **extra}
+
+
+def _tool_use(mid, ts, tid, name='Bash'):
+    return _line('assistant', ts, [{'type': 'tool_use', 'id': tid, 'name': name, 'input': {'command': 'ls'}}], mid=mid)
+
+
+def _parse(tmp_path, lines):
+    path = tmp_path / 'session.jsonl'
+    path.write_text(''.join(json.dumps(line) + '\n' for line in lines))
+    return claude_code.parse(path)
+
+
+def _flow(events):
+    return [(e['kind'], e['call_id'] or e['payload'].get('text') or e['payload'].get('reason')) for e in events]
+
+
+def test_text_after_tool_result_is_a_user_message_and_the_goal(tmp_path):
+    s = _parse(tmp_path, [
+        _tool_use('m1', 1, 't1'),
+        _line('user', 2, [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'a b'},
+                          {'type': 'text', 'text': 'Stop listing and fix the login bug instead'}]),
+        _line('assistant', 4, [{'type': 'text', 'text': 'On it.'}], mid='m2'),
+    ])
+    ev = s['events']
+    assert _flow(ev) == [
+        ('agent.start', None), ('llm.before', 'm1'), ('llm.after', 'm1'), ('tool.before', 't1'), ('tool.after', 't1'),
+        ('user.message', 'Stop listing and fix the login bug instead'),
+        ('llm.before', 'm2'), ('llm.after', 'm2'), ('agent.completed', None)]
+    assert ev[0]['payload']['goal']['text'] == 'Stop listing and fix the login bug instead'
+    assert s['metadata']['title'] == 'Stop listing and fix the login bug instead'
+
+
+def test_text_keeps_its_place_among_several_tool_results(tmp_path):
+    s = _parse(tmp_path, [
+        _line('user', 0, 'Run the checks'),
+        _line('assistant', 1, [{'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {}},
+                               {'type': 'tool_use', 'id': 't2', 'name': 'Read', 'input': {}}], mid='m1'),
+        _line('user', 2, [{'type': 'text', 'text': 'before any result'},
+                          {'type': 'tool_result', 'tool_use_id': 't1', 'content': 'ok'},
+                          {'type': 'text', 'text': 'between'},
+                          {'type': 'text', 'text': 'results'},
+                          {'type': 'tool_result', 'tool_use_id': 't2', 'content': 'done'},
+                          {'type': 'text', 'text': 'after both'}]),
+        _line('assistant', 3, [{'type': 'text', 'text': 'Noted.'}], mid='m2'),
+    ])
+    ev = s['events']
+    assert _flow(ev)[4:] == [
+        ('tool.before', 't1'), ('tool.before', 't2'), ('user.message', 'before any result'), ('tool.after', 't1'), ('user.message', 'between\nresults'),
+        ('tool.after', 't2'), ('user.message', 'after both'), ('llm.before', 'm2'), ('llm.after', 'm2'),
+        ('agent.completed', None)]
+    # The first prompt stays the goal; later text does not replace it.
+    assert ev[0]['payload']['goal']['text'] == 'Run the checks'
+    assert [e['seq'] for e in ev] == list(range(1, len(ev) + 1))
+
+
+def test_interrupt_marker_is_a_turn_abort_not_the_goal(tmp_path):
+    s = _parse(tmp_path, [
+        _tool_use('m1', 1, 't1'),
+        _line('user', 2, [{'type': 'tool_result', 'tool_use_id': 't1', 'is_error': True,
+                           'content': "The user doesn't want to proceed with this tool use."},
+                          {'type': 'text', 'text': '[Request interrupted by user for tool use]'}]),
+        _line('user', 3, [{'type': 'text', 'text': 'Use the staging database instead'}]),
+        _line('user', 5, [{'type': 'text', 'text': '[Request interrupted by user]'}]),
+    ])
+    ev = s['events']
+    assert _flow(ev)[4:] == [
+        ('tool.error', 't1'), ('turn.aborted', 'Request interrupted by user for tool use'),
+        ('user.message', 'Use the staging database instead'), ('turn.aborted', 'Request interrupted by user'),
+        ('agent.completed', None)]
+    assert all(e['name'] == 'user' for e in ev if e['kind'] in ('turn.aborted', 'user.message'))
+    assert ev[0]['payload']['goal']['text'] == 'Use the staging database instead'
+
+
+def test_meta_and_blank_text_beside_results_stay_out(tmp_path):
+    s = _parse(tmp_path, [
+        _line('user', 0, 'Start'),
+        _tool_use('m1', 1, 't1'),
+        _line('user', 2, [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'ok'},
+                          {'type': 'text', 'text': '   '}]),
+        _tool_use('m2', 3, 't2'),
+        _line('user', 4, [{'type': 'tool_result', 'tool_use_id': 't2', 'content': 'ok'},
+                          {'type': 'text', 'text': 'Caveat: generated by a local command'}], isMeta=True),
+    ])
+    assert [e['kind'] for e in s['events']].count('user.message') == 1
+    assert 'Caveat' not in json.dumps(s)
+
+
+def test_text_after_an_orphan_result_is_kept(tmp_path):
+    # A file cut at the start can hold a result whose tool_use is not in it.
+    s = _parse(tmp_path, [
+        _line('user', 2, [{'type': 'tool_result', 'tool_use_id': 'gone', 'content': 'ok'},
+                          {'type': 'text', 'text': 'Carry on with the migration'}]),
+    ])
+    ev = s['events']
+    assert _flow(ev) == [('agent.start', None), ('user.message', 'Carry on with the migration'), ('agent.completed', None)]
+    assert ev[0]['payload']['goal']['text'] == 'Carry on with the migration'

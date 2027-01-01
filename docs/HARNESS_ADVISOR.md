@@ -56,6 +56,10 @@ captured sessions ──► 1. decompose ──► 2. detect ──► 3. recomm
    (`openinference.span.kind` `LLM`/`TOOL`, `llm.model_name`,
    `llm.token_count.*`, `tool.name`, `input.value`/`output.value` for tool
    arguments and results, `session.id` for grouping) are read as well.
+   Spans become sessions by `gen_ai.conversation.id` (or `session.id`), else
+   by trace. A span without one joins its nearest ancestor's conversation, or
+   its trace's when the trace carries exactly one, so a trace is not split when
+   only its root or chat spans are labelled.
 3. **Tool catalog (optional, recommended).** This is a JSON inventory of every
    tool the agent can see:
 

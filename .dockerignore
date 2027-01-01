@@ -1,0 +1,26 @@
+# Keep the build context small and free of local state: no git history, no local traces or
+# secrets, no developer builds. The Dockerfile copies only frontend/, backend/, tools/ and the
+# packaging files, so anything else here is excluded for speed and hygiene.
+.git
+.github
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+build/
+dist/
+*.egg-info/
+backend/ui/
+frontend/node_modules/
+frontend/dist/
+docs/
+examples/
+tests/
+skills/

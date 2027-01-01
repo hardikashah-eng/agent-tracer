@@ -163,11 +163,16 @@ def build_trace(session_id: str, events: list, *, catalog: dict | None = None, s
             open_calls.setdefault((family, name), []).append((cid, e, llm_done, last_snapshot))
         elif family in ('tool', 'llm') and kind.split('.')[-1] in ('after', 'error', 'failed'):
             stack = open_calls.get((family, name), [])
-            match = next((i for i, item in enumerate(stack) if cid and item[0] == cid), None)
-            if match is None and stack:
-                match = 0
+            if cid:
+                # Exact call_id first; otherwise only an open call that never had a call_id may take this
+                # end. An open call carrying a different call_id is someone else's and stays open.
+                match = next((i for i, item in enumerate(stack) if item[0] == cid), None)
+                if match is None:
+                    match = next((i for i, item in enumerate(stack) if not item[0]), None)
+            else:
+                match = 0 if stack else None
             if match is None:
-                continue
+                continue  # orphan end: its start was never captured
             _, before, turn, snap = stack.pop(match)
             bp = before.get('payload') or {}
             dur = _num(p.get('duration_ms'))

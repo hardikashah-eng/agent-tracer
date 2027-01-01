@@ -262,8 +262,8 @@ Each evaluation compares that baseline with in-scope sessions that started **aft
 | Status | Rule |
 |---|---|
 | `awaiting_data` | Fewer than 3 sessions after the change |
-| `realized` | Finding share at least halved and measured waste at least halved |
-| `partial` | Some waste or primary-metric improvement |
+| `realized` | Finding share at least halved and measured waste at least halved; for findings with no token waste (`protocol_overhead`, `high_error_rate`, `tool_selection`), finding share at least halved and the primary metric no worse |
+| `partial` | Some waste, primary-metric or finding-share improvement |
 | `no_effect` | No measurable change |
 | `regressed` | Success fell by more than 10 pp, or the primary metric rose by more than 10% |
 

@@ -1,0 +1,13 @@
+{
+  "session_id": "abc123",
+  "transcript_path": "/home/user/.claude/projects/-home-user-ros2-ws/abc123.jsonl",
+  "cwd": "/home/user/ros2_ws",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "/home/user/ros2_ws/src/odom.py",
+    "content": "DRIFT = 0\n"
+  },
+  "tool_use_id": "toolu_01WRITE"
+}

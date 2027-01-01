@@ -170,8 +170,8 @@ throughput) are compared the other way round.
 
 | Rule | Checks | Severity |
 |---|---|---|
-| PERF-001 | The plan requires HIL and a run on the target exists after the last edit (missing, stale or none valid); low tier is noted as info | blocker |
-| PERF-002 | A metric regressed beyond its threshold, a budget is broken, or outputs differ from the golden reference; an inconclusive comparison is a warning | blocker |
+| PERF-001 | The plan requires HIL and a run on the target exists after the last edit (missing, stale or none valid) and carries candidate samples for every affected task; low tier is noted as info | blocker |
+| PERF-002 | A metric regressed beyond its threshold, a budget is broken, or outputs differ from the golden reference; an inconclusive comparison, or a metric measured on only one side (no main samples, or no candidate samples), is a warning | blocker |
 | PERF-003 | HIL evidence came from non-target hardware or a different build (rejected); an unrecorded build id is a warning | blocker |
 | PERF-004 | The agent edited protected files: budgets, scenario lists, benchmark configs | blocker |
 | PERF-005 | High predicted impact on a task with little headroom, and no alternatives were evaluated | warning |

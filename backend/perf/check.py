@@ -204,6 +204,40 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
                                  [r['seq'] for r in valid if r['outputs_match'] is False], [],
                                  'Restore output equivalence (bit-exact or within the agreed tolerance).'))
 
+    # PERF-001: HIL runs that measured nothing to judge -------------------------
+    # A run can pass every evidence check (target rig, final build) and still carry no
+    # candidate samples, or no main samples to compare them with. Only measurements pass
+    # a change, so an affected task without candidate samples blocks, and a metric that
+    # could not be compared with main is called out instead of silently dropped.
+    if valid and plan['hil_required']:
+        measured = {task for (task, _), slot in samples.items() if slot['candidate']}
+        unmeasured = [t for t in impact['tasks'] if t['task'] not in measured]
+        for t in unmeasured:
+            findings.append(_finding('PERF-001', f"No HIL measurements for {t['task']}", 'blocker', 'hil',
+                                     f"The valid HIL run(s) report no candidate samples for {t['task']}, so its "
+                                     'performance on the final build was not measured.',
+                                     [r['seq'] for r in valid], t['paths'],
+                                     f"Report per-run candidate samples for {t['task']} in hil.result metrics.", t['task']))
+        if not impact['tasks'] and not measured:
+            findings.append(_finding('PERF-001', 'HIL result has no measurements', 'blocker', 'hil',
+                                     'The valid HIL run(s) report no candidate samples for any task.',
+                                     [r['seq'] for r in valid], [],
+                                     'Report per-run candidate samples in hil.result metrics.'))
+        skip = {t['task'] for t in unmeasured}
+        for a in analysis:
+            if a['task'] in skip or a['decision'] not in ('no_baseline', 'no_data'):
+                continue
+            if a['decision'] == 'no_baseline':
+                title = f"{a['task']} {a['metric']} not compared with main"
+                observation = (f"{a['n_candidate']} candidate run(s) but no main (baseline) runs, so a regression "
+                               'against main cannot be measured; only the budget was checked.')
+            else:
+                title = f"{a['task']} {a['metric']} not measured on the candidate"
+                observation = f"{a['n_baseline']} main (baseline) run(s) but no candidate runs."
+            findings.append(_finding('PERF-002', title, 'warning', 'hil', observation,
+                                     samples[(a['task'], a['metric'])]['seqs'], [],
+                                     'Measure main and the candidate on the same rig in the same HIL job.', a['task']))
+
     # PERF-005: alternatives for high-impact changes on tight tasks -------------
     alternatives = [{'seq': e['seq'], **(e.get('payload') or {})} for e in events if e.get('kind') == 'alternative.evaluated']
     for t in impact['tasks']:

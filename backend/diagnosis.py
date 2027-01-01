@@ -13,6 +13,14 @@ def diagnose(events, status='unknown', paused=False):
                              next_checks=checks, missing_evidence=missing,
                              priority=priority, confidence='heuristic', confirmed=False))
 
+    # Only what an event states about its own failure; results, arguments and state are quoted content.
+    error_fields = ('error', 'exception', 'error_type', 'error_message', 'reason', 'status')
+
+    def error_text(e):
+        p = e.get('payload') or {}
+        stated = [p.get(key) for key in error_fields] + [e.get('error')]
+        return json.dumps([v for v in stated if v not in (None, '')], ensure_ascii=False, default=str)
+
     errors = []
     for e in events:
         p = e.get('payload') or {}
@@ -22,7 +30,7 @@ def diagnose(events, status='unknown', paused=False):
         if explicit or failure:
             errors.append(e)
     if errors:
-        timeout = [e for e in errors if re.search(r'timeout|timed out|deadline', json.dumps(e.get('payload', {})), re.I)]
+        timeout = [e for e in errors if re.search(r'timeout|timed out|deadline', error_text(e), re.I)]
         if timeout:
             add('timeout', 'Timeout observed', f'{len(timeout)} explicit error events mention a timeout.',
                 'A dependency may be slow/unreachable, or the request may exceed its timeout budget.',

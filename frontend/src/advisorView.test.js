@@ -61,3 +61,22 @@ test('formatting', () => {
   assert.equal(fmtMs(250), '250 ms');
   assert.equal(fmtMs(25000), '25 s');
 });
+
+test('formatting rolls over to the next unit when rounding reaches it', () => {
+  // Values just under a unit boundary used to render as "1000 ms" / "1000k" / "10.0 s".
+  assert.equal(fmtMs(999.4), '999 ms');
+  assert.equal(fmtMs(999.6), '1.0 s');
+  assert.equal(fmtMs(1000), '1.0 s');
+  assert.equal(fmtMs(9949), '9.9 s');
+  assert.equal(fmtMs(9960), '10 s');
+  assert.equal(fmtMs(0.4), '0 ms');
+  assert.equal(fmtMs(-1500), '-1.5 s');
+  assert.equal(fmtMs(Infinity), '–');
+  assert.equal(fmt(999499), '999k');
+  assert.equal(fmt(999600), '1.0M');
+  assert.equal(fmt(-999700), '-1.0M');
+  assert.equal(fmt(10000), '10k');
+  assert.equal(fmt(NaN), '–');
+  // A 4,999 ms waterfall axis: every tick past 0 must be in seconds, none "1000 ms".
+  assert.deepEqual(ticks(4999, 5).map(t => t.label), ['0 ms', '1.0 s', '2.0 s', '3.0 s', '4.0 s', '5.0 s']);
+});

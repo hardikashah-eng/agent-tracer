@@ -6,7 +6,7 @@ import json
 
 from .extract import extract
 from .manifest import load_manifest, manifest_digest, max_asil, requirements_for
-from .requirements import Baseline, load_baseline
+from .baseline import Baseline, load_baseline
 from .rules import run_rules
 
 ENGINE = 'iso26262-rules-v1'

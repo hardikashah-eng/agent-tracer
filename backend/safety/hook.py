@@ -27,7 +27,7 @@ from pathlib import Path
 from .extract import parse_diff
 from .manifest import load_manifest
 from .preflight import preflight
-from .requirements import load_baseline
+from .baseline import load_baseline
 
 PATH_KEYS = ('file_path', 'path', 'notebook_path', 'target_file')
 

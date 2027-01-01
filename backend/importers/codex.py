@@ -188,7 +188,9 @@ def parse(path):
     final = {'completed': 'agent.completed', 'cancelled': 'agent.cancelled', 'interrupted': 'agent.interrupted'}[status]
     timeline.add(last_ts, final, SOURCE, {'source': SOURCE})
     if models:
-        meta['model'] = max(set(models), key=models.count)
+        # Most-used model; ties go to the one seen first. max() over a set would break ties by
+        # string-hash order, which changes per process, so a re-import could store another model.
+        meta['model'] = max(dict.fromkeys(models), key=models.count)
     if goal:
         meta['title'] = preview(goal.splitlines()[0], 120)
     if skipped:

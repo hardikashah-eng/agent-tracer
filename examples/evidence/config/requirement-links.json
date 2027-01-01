@@ -1,0 +1,12 @@
+{
+  "formats": ["req", "autosar", "doors"],
+  "projects": ["REQ", "SWS", "SRS", "SYS"],
+  "patterns": [
+    {"name": "jira-brk", "regex": "BRK-[1-9][0-9]*", "source": "Jira",
+     "uri": "https://jira.example.com/browse/{id}"},
+    {"name": "doors-next", "regex": "DNG-(?P<id>[0-9]{3,})", "source": "DOORS Next",
+     "uri": "https://doors.example.com/rm/resources/{id}"}
+  ],
+  "include_merges": false,
+  "strict": false
+}

@@ -31,6 +31,32 @@ def normalize_usage(usage):
             'uncached_input_tokens': fresh}
 
 
+# Claude Code writes some assistant records itself, with this model: the API error it gave up on
+# ('API Error: 529 ...', flagged isApiErrorMessage) and local notes such as 'No response requested.'.
+SYNTHETIC_MODEL = '<synthetic>'
+
+
+def _api_failure(obj, message):
+    """The error payload of a record that reports a failed API request, or None.
+
+    Such a record is the failure of the request Claude Code had just sent, not a model response.
+    """
+    if message.get('model') != SYNTHETIC_MODEL and not obj.get('isApiErrorMessage'):
+        return None
+    content = message.get('content')
+    text = (content if isinstance(content, str) else '\n'.join(
+        b.get('text', '') for b in content if isinstance(b, dict) and b.get('type') == 'text')
+        if isinstance(content, list) else '').strip()
+    if not obj.get('isApiErrorMessage') and not text.startswith('API Error') and 'limit reached' not in text.lower():
+        return None
+    payload = {'error_type': 'api_error', 'error': preview(text, 500) or 'API request failed', 'success': False}
+    code = text[len('API Error:'):].split(maxsplit=1)[:1] if text.startswith('API Error:') else []
+    if code and code[0].isdigit() and len(code[0]) == 3:
+        payload['status_code'] = int(code[0])
+        payload['retryable'] = payload['status_code'] == 429 or payload['status_code'] >= 500
+    return payload
+
+
 def _merge_usage(old, new):
     if old is None:
         return new
@@ -75,13 +101,15 @@ def parse(path):
         sidechain = bool(obj.get('isSidechain'))
         if kind == 'assistant':
             mid = message.get('id') or obj.get('uuid')
-            if not mid:
-                continue
+            failure = _api_failure(obj, message)
+            if not mid or (failure is None and message.get('model') == SYNTHETIC_MODEL):
+                continue  # no id, or a local note that no model wrote
             call = calls.get(mid)
             if call is None:
-                call = calls[mid] = {'start': prev_ts if prev_ts is not None else ts, 'end': ts, 'model': message.get('model') or 'claude',
+                model = None if failure else message.get('model') or 'claude'  # failures take the model they asked for
+                call = calls[mid] = {'start': prev_ts if prev_ts is not None else ts, 'end': ts, 'model': model,
                                      'usage': None, 'text': [], 'tools': [], 'stop': None, 'sidechain': sidechain,
-                                     'request': obj.get('requestId')}
+                                     'request': obj.get('requestId'), 'failure': failure}
                 order.append(mid)
             call['end'] = ts if ts is not None else call['end']
             call['usage'] = _merge_usage(call['usage'], normalize_usage(message.get('usage')))
@@ -123,8 +151,17 @@ def parse(path):
         timeline.add(ts, kind, 'user', payload)
     models = []
     open_tools = 0
+    first_model = next((calls[m]['model'] for m in order if not calls[m]['failure']), 'claude')
     for mid in order:
         call = calls[mid]
+        if call['failure']:
+            call['model'] = models[-1] if models else first_model
+            base = {'model': call['model'], 'source': SOURCE, **({'sidechain': True} if call['sidechain'] else {})}
+            timeline.add(call['start'], 'llm.before', call['model'], dict(base), call_id=mid)
+            payload = dict(base, **call['failure'])
+            timeline.add(call['end'], 'llm.error', call['model'], payload, call_id=mid,
+                         error={'type': 'api_error', 'message': payload['error'], 'retryable': payload.get('retryable')})
+            continue
         models.append(call['model'])
         base = {'model': call['model'], 'source': SOURCE}
         if call['sidechain']:

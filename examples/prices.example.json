@@ -1,7 +1,7 @@
 {
   "_comment": "Example only: these model names and prices are placeholders. Copy this file, replace the entries with your provider's current prices (USD per million tokens) and set AGENT_TRACER_PRICES to its path.",
   "models": [
-    {"match": "^example-large", "input": 3.0, "output": 15.0, "cached_input": 0.3,
+    {"match": "^example-large", "input": 3.0, "output": 15.0, "cached_input": 0.3, "cache_write_input": 3.75,
      "tiers": [{"min_input_tokens": 200000, "input": 6.0, "output": 22.5}],
      "source": "replace with your provider's pricing page", "as_of": "2026-12-13"},
     {"match": "^example-small", "input": 0.25, "output": 1.25, "cached_input": 0.025,

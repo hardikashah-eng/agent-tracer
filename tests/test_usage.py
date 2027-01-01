@@ -45,10 +45,10 @@ def sample_events():
 
 
 def test_call_usage_aliases_and_missing_values():
-    assert usage.call_usage({'tokens': 42}) == {'input': None, 'output': None, 'cached': None, 'reasoning': None, 'total': 42}
+    assert usage.call_usage({'tokens': 42}) == {'input': None, 'output': None, 'cached': None, 'cache_write': None, 'reasoning': None, 'total': 42}
     u = usage.call_usage({'usage': {'prompt_tokens': 10, 'completion_tokens': 4,
                                     'prompt_tokens_details': {'cached_tokens': 3}}})
-    assert u == {'input': 10, 'output': 4, 'cached': 3, 'reasoning': None, 'total': 14}
+    assert u == {'input': 10, 'output': 4, 'cached': 3, 'cache_write': None, 'reasoning': None, 'total': 14}
     assert usage.call_usage({})['total'] is None
     assert usage.call_usage({'usage': {'input_tokens': -1, 'output_tokens': True}})['input'] is None
 

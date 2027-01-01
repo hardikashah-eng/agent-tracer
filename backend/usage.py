@@ -9,6 +9,7 @@ Price table (USD per million tokens)::
 
     {"models": [
       {"match": "^claude-sonnet-4", "input": 3.0, "output": 15.0, "cached_input": 0.3,
+       "cache_write_input": 3.75,
        "tiers": [{"min_input_tokens": 200000, "input": 6.0, "output": 22.5}],
        "source": "provider pricing page", "as_of": "2026-12-01"}
     ]}
@@ -16,7 +17,8 @@ Price table (USD per million tokens)::
 ``match`` is a regular expression searched in the model name (case-insensitive). The first
 matching entry wins, so put specific patterns before general ones. Cached input tokens are a
 subset of input tokens: they are charged at ``cached_input`` (or ``input`` when absent) and the
-rest at ``input``. Reasoning tokens are a subset of output tokens and are not charged again.
+rest at ``input``. Cache-write tokens (Anthropic's ``cache_creation_input_tokens``) are also a
+subset of input tokens: they are charged at ``cache_write_input`` (or ``input`` when absent). Reasoning tokens are a subset of output tokens and are not charged again.
 A tier applies to one call when that call's input tokens reach ``min_input_tokens``; the
 highest qualifying tier wins and inherits any price it does not set.
 """
@@ -31,7 +33,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-PRICE_KEYS = ('input', 'output', 'cached_input')
+PRICE_KEYS = ('input', 'output', 'cached_input', 'cache_write_input')
 FAILED_KINDS = ('.error', '.failed')
 
 
@@ -48,7 +50,7 @@ def call_usage(payload: dict) -> dict:
     if raw is None:
         raw = payload.get('tokens')
     if _num(raw) is not None:  # a bare number is a total
-        return {'input': None, 'output': None, 'cached': None, 'reasoning': None, 'total': raw}
+        return {'input': None, 'output': None, 'cached': None, 'cache_write': None, 'reasoning': None, 'total': raw}
     u = raw if isinstance(raw, dict) else {}
     in_details = u.get('input_tokens_details') or u.get('prompt_tokens_details') or {}
     out_details = u.get('output_tokens_details') or u.get('completion_tokens_details') or {}
@@ -59,6 +61,8 @@ def call_usage(payload: dict) -> dict:
         'output': _num(u.get('output'), u.get('output_tokens'), u.get('completion_tokens')),
         'cached': _num(u.get('cached'), u.get('cached_input'), u.get('cache_read_input_tokens'),
                        in_details.get('cached_tokens')),
+        'cache_write': _num(u.get('cache_write'), u.get('cache_write_input_tokens'),
+                            u.get('cache_creation_input_tokens')),
         'reasoning': _num(u.get('reasoning'), u.get('reasoning_tokens'), out_details.get('reasoning_tokens')),
         'total': _num(u.get('total'), u.get('total_tokens')),
     }
@@ -97,8 +101,9 @@ def load_prices(source) -> list[dict]:
             for k in PRICE_KEYS:
                 if k in t and _num(t[k]) is None:
                     raise ValueError(f'Price entry {i} tier has an invalid "{k}" price')
-        if 'cached_input' in entry and _num(entry['cached_input']) is None:
-            raise ValueError(f'Price entry {i} has an invalid "cached_input" price')
+        for k in ('cached_input', 'cache_write_input'):
+            if k in entry and _num(entry[k]) is None:
+                raise ValueError(f'Price entry {i} has an invalid "{k}" price')
         prices.append({**entry, '_pattern': pattern, '_index': i,
                        'tiers': sorted(tiers, key=lambda t: t['min_input_tokens'])})
     return prices
@@ -125,8 +130,10 @@ def infer_cost(usage: dict, price: dict) -> float | None:
             rates.update({k: tier[k] for k in PRICE_KEYS if k in tier})
     input_tokens = usage['input'] or 0
     cached = min(usage['cached'] or 0, input_tokens)
+    written = min(usage.get('cache_write') or 0, input_tokens - cached)
     cached_rate = rates['cached_input'] if rates['cached_input'] is not None else rates['input']
-    cost = ((input_tokens - cached) * rates['input'] + cached * cached_rate
+    write_rate = rates['cache_write_input'] if rates['cache_write_input'] is not None else rates['input']
+    cost = ((input_tokens - cached - written) * rates['input'] + cached * cached_rate + written * write_rate
             + (usage['output'] or 0) * rates['output']) / 1_000_000
     return round(cost, 8)
 

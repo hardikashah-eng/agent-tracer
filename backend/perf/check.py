@@ -97,8 +97,9 @@ def check_session(session: dict, manifest=None, *, profile=None, calibration=Non
         if final_build and r['build'] and r['build'] != final_build:
             problems.append(f"measured build {r['build']} is not the final build {final_build}")
         if problems:
+            message = '; '.join(problems)  # upper-case only the first letter: keep rig and build ids as reported
             findings.append(_finding('PERF-003', 'HIL evidence rejected', 'blocker', 'evidence',
-                                     '; '.join(problems).capitalize() + '.', [r['seq']], [],
+                                     message[:1].upper() + message[1:] + '.', [r['seq']], [],
                                      'Rerun on a target rig with the final build.'))
             continue
         if not r['build'] or not final_build:

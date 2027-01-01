@@ -80,7 +80,11 @@ def _digest(args) -> int:
         return 2
     if args.output:
         sealed = json.dumps(with_digest(pack), indent=2, ensure_ascii=False) + '\n'
-        Path(args.output).write_text(sealed, encoding='utf-8')
+        try:  # a missing folder or a directory for -o is a usage error (2), not an invalid pack (1)
+            Path(args.output).write_text(sealed, encoding='utf-8')
+        except OSError as exc:
+            print(f'error: cannot write {args.output}: {exc.strerror or exc}', file=sys.stderr)
+            return 2
     print(digest)
     return 0
 

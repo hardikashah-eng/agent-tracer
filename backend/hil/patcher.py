@@ -76,8 +76,15 @@ def propose(client, suggestion: dict, content: str, n: int = 2, hardware: str = 
     return out
 
 
-def verify(project: Project, patch: str, score_before: float, manifest, profile, calibration) -> dict:
-    """Apply the agent's change and the patch in a throwaway worktree, then re-score and run the verify command."""
+def verify(project: Project, patch: str, score_before: float, manifest, profile, calibration,
+           task: str | None = None) -> dict:
+    """Apply the agent's change and the patch in a throwaway worktree, then re-score and run the verify command.
+
+    The patched change is scored the way the suggestion was: with the functions that enclose each added line
+    (read from the worktree's files), and, when ``task`` is given, by that task's own score rather than the
+    whole change's maximum, so ``score_after`` and ``score_before`` measure the same thing.
+    """
+    from .core import enclosing_functions
     root = project.root
     checks = {'applies': False, 'score_before': score_before, 'score_after': None, 'lower': False,
               'verify': {'ran': False, 'ok': None, 'tail': ''}}
@@ -96,8 +103,10 @@ def verify(project: Project, patch: str, score_before: float, manifest, profile,
             return checks
         _run(['git', 'apply', '--whitespace=nowarn', str(tmp / 'candidate.diff')], wt)
         checks['applies'] = True
-        after = score_diff(snapshot(wt, project.config['base_ref'])['diff'], manifest, profile, calibration)
-        checks['score_after'] = after['impact']['score']
+        after_diff = snapshot(wt, project.config['base_ref'])['diff']
+        functions = enclosing_functions(Project(root=wt, config=project.config), after_diff)
+        after = score_diff(after_diff, manifest, profile, calibration, functions)
+        checks['score_after'] = task_score(after['impact'], task)
         checks['lower'] = checks['score_after'] < score_before
         cmd = (project.config.get('verify') or {}).get('command')
         if cmd and checks['lower']:
@@ -109,6 +118,13 @@ def verify(project: Project, patch: str, score_before: float, manifest, profile,
     finally:
         _run(['git', 'worktree', 'remove', '--force', str(wt)], root)
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def task_score(impact: dict, task: str | None) -> float:
+    """One task's predicted impact (0.0 once no edit touches it), or the whole change's when ``task`` is None."""
+    if task is None:
+        return impact['score']
+    return next((t['score'] for t in impact['tasks'] if t['task'] == task), 0.0)
 
 
 def verified(checks: dict, require_verify_command: bool) -> bool:

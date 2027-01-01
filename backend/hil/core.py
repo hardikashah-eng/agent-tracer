@@ -418,7 +418,8 @@ def suggest(project: Project, *, llm: bool = False, client=None, top: int = 2, m
                 continue
             kept = []
             for p in propose(client, s, target.read_text(encoding='utf-8', errors='replace'), max_patches, hardware):
-                checks = verify(project, p['diff'], s['score_before'], manifest, profile, calibration)
+                checks = verify(project, p['diff'], s['score_before'], manifest, profile, calibration,
+                                task=s['task'])
                 if verified(checks, require):
                     kept.append({**p, 'score_after': checks['score_after'], 'verify': checks['verify']})
                 else:

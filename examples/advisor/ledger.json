@@ -7,7 +7,7 @@
     "tool": "get_issue",
     "ownership": "third_party",
     "applied_at": 1790023400.0,
-    "recorded_at": 1794780186.2736542,
+    "recorded_at": 1790023400.0,
     "note": "Retry guard: block identical failing calls; surface error with required cloudId.",
     "scope": {
       "agent": "pr-review"

@@ -50,7 +50,9 @@ def read_jsonl(path):
     with open(path, 'rb') as handle:
         for number, raw in enumerate(handle, 1):
             if number > MAX_LINES:
-                skipped += 1
+                # Count every non-blank line past the cap (without parsing it), so a truncated
+                # import reports how much it left out instead of a single skipped line.
+                skipped += bool(raw.strip()) + sum(1 for rest in handle if rest.strip())
                 break
             if len(raw) > MAX_LINE_BYTES or not raw.strip():
                 skipped += bool(raw.strip())

@@ -249,15 +249,34 @@ def search_events(reader, args):
     for body in bodies:
         for e in body.get('events') or []:
             text = f"{e.get('name')} " + json.dumps(e.get('payload') or {}, ensure_ascii=False, default=str)
-            at = text.lower().find(needle)
-            if at < 0:
+            span = _find_lowered(text, needle)
+            if span is None:
                 continue
             total += 1
             if len(hits) < limit:
+                at, end = span
                 lo = max(0, at - 80)
                 hits.append({'session_id': body.get('id'), 'seq': e.get('seq'), 'kind': e.get('kind'),
-                             'name': e.get('name'), 'excerpt': ('...' if lo else '') + text[lo:at + len(query) + 80]})
+                             'name': e.get('name'), 'excerpt': ('...' if lo else '') + text[lo:end + 80]})
     return {'summary': f'{total} matching events; showing {len(hits)}.', 'matches': hits}
+
+
+def _find_lowered(text, needle):
+    """Find ``needle`` (already lower-cased) in ``text.lower()``; return (start, end) as indices into ``text``.
+
+    Some characters lower-case to more than one code point ('İ' becomes 'i' plus a combining dot), so
+    an index into ``text.lower()`` is not an index into ``text``. Map every lowered code point back to
+    the character it came from, so the excerpt is cut around the real match.
+    """
+    lowered = text.lower()
+    at = lowered.find(needle)
+    if at < 0:
+        return None
+    owner = [i for i, ch in enumerate(text) for _ in ch.lower()]
+    if len(owner) != len(lowered):  # cannot happen with Python's lower(); fall back to the old indices
+        return at, min(len(text), at + len(needle))
+    last = at + max(len(needle), 1) - 1
+    return owner[at], owner[last] + 1
 
 
 def find_errors(reader, args):

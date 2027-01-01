@@ -46,3 +46,28 @@ duration, so the file can seed a regression set or an evaluation dataset.
 - Labels of sessions removed by retention are deleted the next time
   `GET /api/labels` runs.
 - No label schemas, annotation queues or reviewer assignment yet.
+
+## Versioned outcome reviews and cohort spend
+
+Use one traced session for one task outcome. Record a human verdict using the review
+rubric version, then read back the current verdict and the old revisions:
+
+```sh
+curl -X POST http://localhost:8000/api/sessions/SESSION_ID/outcomes \
+  -H 'Content-Type: application/json' \
+  -d '{"verdict":"accepted","rubric_version":"task-success.v1"}'
+curl http://localhost:8000/api/sessions/SESSION_ID/outcomes
+curl 'http://localhost:8000/api/outcomes/cost?session_id=SESSION_ID'
+```
+
+Supported verdicts are `accepted` and `failed`; sessions with neither are unreviewed.
+Submit a new review to correct a verdict. Only the current review counts in the cohort;
+older ones keep their verdict and rubric. Arbitrary call/event labels are not session
+outcome reviews. The reviewed outcome records are subject to the same trace retention
+as other labels.
+
+The cost report sums recorded calls across the selected sessions, including failed calls,
+retries, and unreviewed sessions. It separates reported and inferred USD. Cost per accepted
+session is withheld if there are unreviewed sessions, different current rubrics, unpriced
+calls, or no accepted sessions. It does not rank cohorts or recover spend missing from the
+traces. Repeat `session_id` to select more than one session.

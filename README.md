@@ -81,7 +81,7 @@ This sample assumes the harness runs in the **same Python process and event loop
 `python -m backend.otlp_export --db data/agent-tracer.sqlite3 --session <id> -o run.otlp.json`
 (or `GET /api/sessions/{id}/otlp`) writes the run as OTLP/JSON GenAI spans for Jaeger, Tempo,
 Phoenix, Langfuse or a collector; `--endpoint http://localhost:4318/v1/traces` sends it.
-Prompts and tool output stay out unless you pass `--include-content`. See [docs/OTLP_EXPORT.md](docs/OTLP_EXPORT.md).
+Prompts, tool output, and free-text errors stay out unless you pass `--include-content`. See [docs/OTLP_EXPORT.md](docs/OTLP_EXPORT.md).
 
 ## Debug semantics
 

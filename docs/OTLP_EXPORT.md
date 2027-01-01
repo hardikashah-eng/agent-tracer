@@ -32,10 +32,11 @@ and `agent_tracer.incomplete=true`.
 
 ## Content
 
-By default **no prompt, response, tool argument or tool result leaves Agent
-Tracer**: the export carries names, timings, token counts, costs and errors.
+By default **no prompt, response, tool argument, tool result or free-text call error is exported**.
+The export retains names, timings, token counts, costs, error status codes and error types.
 `--include-content` (API: `include_content=true`) adds the opt-in GenAI
 attributes `gen_ai.input.messages`, `gen_ai.output.messages`,
-`gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, each cut to
+`gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`, plus free-text call error
+messages. Each is cut to
 `--max-content-chars` (default 4000). Check the content before sending it to a
 shared backend.

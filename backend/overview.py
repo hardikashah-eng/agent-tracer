@@ -82,23 +82,46 @@ def summarize_session(body: dict) -> dict:
     tools = Counter(e.get('name') for e in events if e.get('kind') == 'tool.before')
     models = Counter(e.get('name') for e in events if e.get('kind') == 'llm.before')
     errors = [e for e in events if _failed(e)]
-    tokens_in = tokens_out = 0
-    with_usage = 0
+    # Group identified calls and keep anonymous results separate. Open calls
+    # contribute to the coverage denominator even without a usage record.
+    observed = {}
+    anonymous_starts = 0
+    anonymous_results = []
     cost = 0.0
     with_cost = 0
     for e in events:
         kind = e.get('kind', '')
+        if kind == 'llm.before':
+            if e.get('call_id'):
+                observed.setdefault(e['call_id'], {})
+            else:
+                anonymous_starts += 1
         if not kind.startswith(('llm.', 'tool.')) or kind.endswith('.before'):
             continue
         p = e.get('payload') or {}
         u = read_usage(p)
-        if kind.startswith('llm.') and (u['input'] is not None or u['output'] is not None):
-            with_usage += 1
-            tokens_in += u['input'] or 0
-            tokens_out += u['output'] or 0
+        if kind.startswith('llm.'):
+            fields = {k: _num(u[k]) for k in ('input', 'output')}
+            if e.get('call_id'):
+                record = observed.setdefault(e['call_id'], {})
+                for key, value in fields.items():
+                    if value is not None and value >= 0:
+                        record.setdefault(key, set()).add(value)
+            else:
+                anonymous_results.append({key: {value} for key, value in fields.items()
+                                          if value is not None and value >= 0})
         if _num(p.get('cost_usd')) is not None and p['cost_usd'] >= 0:
             with_cost += 1
             cost += p['cost_usd']
+    usage_records = list(observed.values()) + anonymous_results
+    # Anonymous results may correspond to anonymous starts; never double count
+    # the matched portion, but keep unmatched starts in the denominator.
+    denominator = len(observed) + max(anonymous_starts, len(anonymous_results))
+    known = {key: [next(iter(r[key])) for r in usage_records if len(r.get(key, ())) == 1]
+             for key in ('input', 'output')}
+    coverage = {key: {'reported': len(values), 'calls': denominator}
+                for key, values in known.items()}
+    complete = denominator > 0 and all(len(values) == denominator for values in known.values())
     starts = Counter((e.get('kind', '').split('.')[0], e.get('call_id')) for e in events
                      if e.get('kind') in ('llm.before', 'tool.before') and e.get('call_id'))
     # An importer's `.incomplete` marker closes the record of a call but means it never finished.
@@ -117,7 +140,10 @@ def summarize_session(body: dict) -> dict:
                                    'name': errors[0].get('name'), 'message': _message(errors[0])} or None,
         'last_event': events and {'seq': events[-1].get('seq'), 'kind': events[-1].get('kind'),
                                   'name': events[-1].get('name')} or None,
-        'input_tokens': tokens_in if with_usage else None, 'output_tokens': tokens_out if with_usage else None,
+        'input_tokens': sum(known['input']) if known['input'] else None,
+        'output_tokens': sum(known['output']) if known['output'] else None,
+        'token_coverage': coverage,
+        'total_tokens': sum(map(sum, known.values())) if complete else None,
         'cost_usd': round(cost, 6) if with_cost else None,
     }
     row['headline'] = headline(row)
@@ -213,7 +239,13 @@ def to_table(report: dict, now=None) -> str:
     now = time.time() if now is None else now
     for r in report['sessions']:
         age = format_duration(now - r['started_at']) if r['started_at'] else '-'
-        tokens = '-' if r['input_tokens'] is None else f"{r['input_tokens'] + r['output_tokens']:,}"
+        tokens = f"{r['total_tokens']:,}" if r['total_tokens'] is not None else '-'
+        if r['total_tokens'] is None and any(r[key] is not None for key in ('input_tokens', 'output_tokens')):
+            def field(key):
+                value = r[f'{key}_tokens']
+                c = r['token_coverage'][key]
+                return f"{value if value is not None else '?'} ({c['reported']}/{c['calls']})"
+            tokens = f"in {field('input')}; out {field('output')}"
         detail = r['goal'] or ''
         if r['first_error']:
             detail = f"{r['first_error']['name']}: {r['first_error']['message']}" + (f' | {detail}' if detail else '')

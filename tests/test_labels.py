@@ -124,3 +124,20 @@ def test_cli_export_and_summary(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)['correct']['true'] == 1
     with pytest.raises(SystemExit):
         labels.main(['export', '--db', str(tmp_path / 'missing.sqlite3')])
+
+
+def test_mixed_label_types_remain_distinct_in_api():
+    name = 'typed-rubric-example'
+    s = tracer.create()
+    with TestClient(app) as client:
+        url = f'/api/sessions/{s.id}/labels'
+        for value in (True, 'True', 1, False):
+            assert client.post(url, json={'name': name, 'value': value}).status_code == 201
+        result = client.get('/api/labels', params={'format': 'summary', 'name': name}).json()[name]
+        assert result['type_conflict'] is True
+        assert 'values' not in result and 'mean' not in result
+        assert result['values_by_type'] == {
+            'boolean': [{'value': False, 'count': 1}, {'value': True, 'count': 1}],
+            'categorical': [{'value': 'True', 'count': 1}],
+            'numeric': [{'value': 1, 'count': 1}],
+        }

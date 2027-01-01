@@ -28,6 +28,8 @@ class Session:
     restored: bool = False
     recorded_at: float = field(default_factory=time.time)
     pending_calls: dict = field(default_factory=dict)
+    # Runtime-only authority; persisted/imported traces are never writable externally.
+    external_ingest: bool = False
 
 
 TERMINAL = frozenset({'completed', 'failed', 'cancelled', 'interrupted'})
@@ -97,8 +99,9 @@ class Tracer:
         snap.state = self.redacted_state(s)
         return snap
 
-    def create(self, metadata=None):
-        s = Session(id=uuid.uuid4().hex, metadata=redact_value(copy.deepcopy(metadata or {}), self.redaction)[0])
+    def create(self, metadata=None, *, external_ingest=False):
+        s = Session(id=uuid.uuid4().hex, metadata=redact_value(copy.deepcopy(metadata or {}), self.redaction)[0],
+                    external_ingest=external_ingest)
         with self.lock:
             if self.store:
                 self.store.save(s)

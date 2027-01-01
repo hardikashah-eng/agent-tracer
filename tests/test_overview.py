@@ -121,3 +121,38 @@ def test_cli(tmp_path, capsys):
     assert '`live-run-2`' in capsys.readouterr().out
     with pytest.raises(SystemExit):
         ov.main(['--db', str(tmp_path / 'missing.sqlite3')])
+
+
+def test_partial_token_coverage_is_not_a_complete_total():
+    s = tracer.create({'purpose': 'partial-usage-example'})
+    for cid, usage in [('a', {'input_tokens': 100}), ('b', {'output_tokens': 20})]:
+        tracer.emit(s, 'llm.before', 'model', {'call_id': cid})
+        tracer.emit(s, 'llm.after', 'model', {'call_id': cid, 'usage': usage})
+    with TestClient(app) as client:
+        report = client.get('/api/overview', params={'q': s.id}).json()
+        row, = report['sessions']
+        assert row['input_tokens'] == 100 and row['output_tokens'] == 20
+        assert row['total_tokens'] is None
+        assert row['token_coverage'] == {'input': {'reported': 1, 'calls': 2},
+                                          'output': {'reported': 1, 'calls': 2}}
+        assert 'in 100 (1/2); out 20 (1/2)' in ov.to_table(report)
+    zero_run = {'events': [ev(1, 1.0, 'llm.before', 'model', call_id='z'),
+                           ev(2, 2.0, 'llm.after', 'model', {'usage': {'input_tokens': 0}}, call_id='z')]}
+    zero = ov.summarize_session(zero_run)
+    assert zero['input_tokens'] == 0 and zero['output_tokens'] is None
+    assert zero['token_coverage']['input'] == {'reported': 1, 'calls': 1}
+    assert zero['total_tokens'] is None
+    zero_run['events'].append(ev(3, 3.0, 'llm.before', 'model', call_id='open'))
+    assert ov.summarize_session(zero_run)['token_coverage']['input']['calls'] == 2
+
+
+def test_exact_token_total_only_with_complete_nonconflicting_fields():
+    body = {'events': [ev(1, 1.0, 'llm.before', 'model', call_id='z'),
+                       ev(2, 2.0, 'llm.after', 'model', {'usage': {'input_tokens': 0, 'output_tokens': 0}}, call_id='z')]}
+    assert ov.summarize_session(body)['total_tokens'] == 0
+    body['events'].append(dict(body['events'][-1], seq=3))
+    assert ov.summarize_session(body)['token_coverage']['input'] == {'reported': 1, 'calls': 1}
+    body['events'].append(ev(4, 4.0, 'llm.after', 'model', {'usage': {'input_tokens': 1}}, call_id='z'))
+    row = ov.summarize_session(body)
+    assert row['input_tokens'] is None and row['output_tokens'] == 0
+    assert row['total_tokens'] is None
